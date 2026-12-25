@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import {
   ChevronDown,
   ChevronRight,
@@ -31,6 +31,23 @@ interface SidebarProps {
   onDeleteTable: (table: TableSummary) => void
 }
 
+const SIDEBAR_WIDTH_KEY = 'dootask:tables:sidebar-width'
+const DEFAULT_SIDEBAR_WIDTH = 224
+const MIN_SIDEBAR_WIDTH = 180
+const MAX_SIDEBAR_WIDTH = 380
+
+function readSavedSidebarWidth(): number {
+  try {
+    const raw = Number(window.localStorage.getItem(SIDEBAR_WIDTH_KEY))
+    if (Number.isFinite(raw) && raw >= MIN_SIDEBAR_WIDTH && raw <= MAX_SIDEBAR_WIDTH) {
+      return Math.round(raw)
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return DEFAULT_SIDEBAR_WIDTH
+}
+
 export function Sidebar({
   workbooks,
   activeWorkbookId,
@@ -46,8 +63,58 @@ export function Sidebar({
   onEditTable,
   onDeleteTable,
 }: SidebarProps) {
-  const { t } = useLocale()
+  const { locale, t } = useLocale()
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({})
+  const [width, setWidth] = useState<number>(readSavedSidebarWidth)
+  const [resizing, setResizing] = useState(false)
+  const widthRef = useRef(width)
+  widthRef.current = width
+
+  function startResize(e: React.MouseEvent) {
+    e.preventDefault()
+    const startX = e.clientX
+    const startW = widthRef.current
+    setResizing(true)
+    const prevSelect = document.body.style.userSelect
+    const prevCursor = document.body.style.cursor
+    document.body.style.userSelect = 'none'
+    document.body.style.cursor = 'col-resize'
+
+    const onMove = (ev: MouseEvent) => {
+      const next = Math.max(
+        MIN_SIDEBAR_WIDTH,
+        Math.min(MAX_SIDEBAR_WIDTH, Math.round(startW + (ev.clientX - startX))),
+      )
+      widthRef.current = next
+      setWidth(next)
+    }
+
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove)
+      window.removeEventListener('mouseup', onUp)
+      document.body.style.userSelect = prevSelect
+      document.body.style.cursor = prevCursor
+      setResizing(false)
+      try {
+        window.localStorage.setItem(SIDEBAR_WIDTH_KEY, String(widthRef.current))
+      } catch {
+        // ignore storage errors
+      }
+    }
+
+    window.addEventListener('mousemove', onMove)
+    window.addEventListener('mouseup', onUp)
+  }
+
+  function resetWidth() {
+    widthRef.current = DEFAULT_SIDEBAR_WIDTH
+    setWidth(DEFAULT_SIDEBAR_WIDTH)
+    try {
+      window.localStorage.setItem(SIDEBAR_WIDTH_KEY, String(DEFAULT_SIDEBAR_WIDTH))
+    } catch {
+      // ignore storage errors
+    }
+  }
 
   function toggleWb(id: string) {
     setCollapsed((prev) => ({ ...prev, [id]: !prev[id] }))
@@ -247,10 +314,37 @@ export function Sidebar({
 
   return (
     <>
-      {/* Desktop collapsible sidebar (flush inside unified workspace card) */}
+      {/* Desktop collapsible & resizable sidebar (flush inside unified workspace card) */}
       {desktopOpen && (
-        <aside className="hidden w-[224px] shrink-0 flex-col border-r border-[var(--separator)] bg-[var(--block-2)]/75 md:flex">
+        <aside
+          className="relative hidden shrink-0 flex-col border-r border-[var(--separator)] bg-[var(--block-2)]/75 md:flex"
+          style={{ width }}
+        >
           {content}
+          {/* Draggable vertical splitter handle (double-click to reset) */}
+          <div
+            role="separator"
+            aria-orientation="vertical"
+            aria-valuenow={width}
+            aria-valuemin={MIN_SIDEBAR_WIDTH}
+            aria-valuemax={MAX_SIDEBAR_WIDTH}
+            onMouseDown={startResize}
+            onDoubleClick={resetWidth}
+            title={
+              locale === 'zh'
+                ? '拖动调整宽度（双击恢复默认）'
+                : 'Drag to resize (double-click to reset)'
+            }
+            className="group/splitter absolute inset-y-0 -right-1 z-30 w-2 cursor-col-resize select-none"
+          >
+            <div
+              className={`mx-auto h-full w-[2px] transition-colors ${
+                resizing
+                  ? 'bg-[var(--brand)]'
+                  : 'bg-transparent group-hover/splitter:bg-[var(--brand)]/60'
+              }`}
+            />
+          </div>
         </aside>
       )}
 
