@@ -1,0 +1,408 @@
+import { useState } from 'react'
+import {
+  ArrowDownWideNarrow,
+  ArrowUpNarrowWide,
+  Download,
+  Filter,
+  Layers,
+  Plus,
+  Search,
+  Send,
+  Trash2,
+  Upload,
+  X,
+} from 'lucide-react'
+import { Popover } from 'radix-ui'
+import { AppSelect } from '@/components/ui/AppSelect'
+import { overlayCollisionPadding } from '@/lib/host-layout'
+import { useLocale } from '@/lib/i18n'
+import type {
+  Field,
+  FilterCondition,
+  FilterOperator,
+  SortRule,
+} from '@/lib/types'
+
+interface ToolbarProps {
+  fields: Field[]
+  keyword: string
+  onKeywordChange: (val: string) => void
+  filters: FilterCondition[]
+  onFiltersChange: (next: FilterCondition[]) => void
+  groupByFieldId: string | null
+  onGroupByChange: (fieldId: string | null) => void
+  sorts: SortRule[]
+  onSortsChange: (next: SortRule[]) => void
+  selectedCount: number
+  onBatchDelete: () => void
+  onOpenImport: () => void
+  onExportXlsx: () => void
+  exporting: boolean
+  onOpenShare: () => void
+  sseConnected: boolean
+  totalCount: number
+  filteredCount: number
+  hideGroupBy?: boolean
+}
+
+const OPERATORS: FilterOperator[] = [
+  'contains',
+  'not_contains',
+  'eq',
+  'neq',
+  'gt',
+  'gte',
+  'lt',
+  'lte',
+  'is_empty',
+  'is_not_empty',
+]
+
+export function Toolbar({
+  fields,
+  keyword,
+  onKeywordChange,
+  filters,
+  onFiltersChange,
+  groupByFieldId,
+  onGroupByChange,
+  sorts,
+  onSortsChange,
+  selectedCount,
+  onBatchDelete,
+  onOpenImport,
+  onExportXlsx,
+  exporting,
+  onOpenShare,
+  sseConnected,
+  totalCount,
+  filteredCount,
+  hideGroupBy = false,
+}: ToolbarProps) {
+  const { t } = useLocale()
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false)
+
+  const fieldOptions = fields.map((f) => ({ value: f.id, label: f.name }))
+  const operatorOptions = OPERATORS.map((op) => ({
+    value: op,
+    label: t(`op_${op}`),
+  }))
+
+  const groupableOptions = [
+    { value: '', label: t('noGroup') },
+    ...fields
+      .filter((f) =>
+        ['select', 'checkbox', 'member', 'date', 'text'].includes(f.type),
+      )
+      .map((f) => ({ value: f.id, label: f.name })),
+  ]
+
+  function addFilter() {
+    if (fields.length === 0) return
+    const next: FilterCondition = {
+      id: `flt_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      field_id: fields[0].id,
+      operator: 'contains',
+      value: '',
+    }
+    onFiltersChange([...filters, next])
+  }
+
+  function updateFilter(id: string, patch: Partial<FilterCondition>) {
+    onFiltersChange(
+      filters.map((f) => (f.id === id ? { ...f, ...patch } : f)),
+    )
+  }
+
+  function removeFilter(id: string) {
+    onFiltersChange(filters.filter((f) => f.id !== id))
+  }
+
+  const activeFilterCount =
+    filters.length + (groupByFieldId && !hideGroupBy ? 1 : 0) + sorts.length
+
+  const filterEditorBody = (
+    <div className="space-y-2.5">
+      <div className="flex items-center justify-between">
+        <span className="text-xs font-semibold text-[var(--text)]">
+          {t('filterBtn')}
+        </span>
+        {filters.length > 0 && (
+          <button
+            type="button"
+            onClick={() => onFiltersChange([])}
+            className="text-xs text-[var(--primary-text)] hover:underline"
+          >
+            {t('reset')}
+          </button>
+        )}
+      </div>
+
+      {filters.length === 0 ? (
+        <div className="rounded-lg bg-[var(--fill-subtle)] py-3 text-center text-xs text-[var(--text-3)]">
+          {t('noFilters')}
+        </div>
+      ) : (
+        <div className="space-y-2">
+          {filters.map((flt) => {
+            const hideValue =
+              flt.operator === 'is_empty' || flt.operator === 'is_not_empty'
+            return (
+              <div
+                key={flt.id}
+                className="flex flex-wrap items-center gap-1.5 sm:flex-nowrap"
+              >
+                <AppSelect
+                  variant="compact"
+                  className="w-28 shrink-0"
+                  value={flt.field_id}
+                  onValueChange={(v) => updateFilter(flt.id, { field_id: v })}
+                  options={fieldOptions}
+                />
+                <AppSelect
+                  variant="compact"
+                  className="w-24 shrink-0"
+                  value={flt.operator}
+                  onValueChange={(v) =>
+                    updateFilter(flt.id, { operator: v as FilterOperator })
+                  }
+                  options={operatorOptions}
+                />
+                {!hideValue && (
+                  <input
+                    type="text"
+                    className="h-7 min-w-0 flex-1 rounded-lg bg-[var(--fill)] px-2 text-xs text-[var(--text)] outline-none focus:ring-1 focus:ring-[var(--brand)]"
+                    value={flt.value}
+                    onChange={(e) =>
+                      updateFilter(flt.id, { value: e.target.value })
+                    }
+                    placeholder="..."
+                  />
+                )}
+                <button
+                  type="button"
+                  onClick={() => removeFilter(flt.id)}
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[var(--text-3)] hover:bg-[var(--danger-soft)] hover:text-[var(--danger-text)]"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            )
+          })}
+        </div>
+      )}
+
+      <button
+        type="button"
+        onClick={addFilter}
+        className="inline-flex items-center gap-1 rounded-lg bg-[var(--fill)] px-2.5 py-1 text-xs font-medium text-[var(--text)] hover:bg-[var(--fill-hover)]"
+      >
+        <Plus className="h-3.5 w-3.5" />
+        <span>{t('addFilter')}</span>
+      </button>
+    </div>
+  )
+
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        {/* Left: Search + Desktop Filter/Group/Sort + Batch Delete */}
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+          <div className="relative flex-1 md:w-56 md:flex-none">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--text-3)]" />
+            <input
+              type="text"
+              className="tb-input with-icon md:!rounded-full"
+              value={keyword}
+              onChange={(e) => onKeywordChange(e.target.value)}
+              placeholder={t('searchPlaceholder')}
+            />
+            {keyword && (
+              <button
+                type="button"
+                onClick={() => onKeywordChange('')}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--text-3)] hover:text-[var(--text)]"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+
+          {/* Mobile filter trigger */}
+          <button
+            type="button"
+            onClick={() => setMobileFiltersOpen((v) => !v)}
+            className={`inline-flex h-10 shrink-0 items-center gap-1 rounded-[10px] px-3 text-xs font-medium md:hidden ${
+              activeFilterCount > 0
+                ? 'bg-[var(--primary-soft)] text-[var(--primary-text)]'
+                : 'bg-[var(--block)] text-[var(--text)]'
+            }`}
+          >
+            <Filter className="h-3.5 w-3.5" />
+            <span>{t('filterBtn')}</span>
+            {activeFilterCount > 0 && (
+              <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--brand)] px-1 text-[10px] text-white">
+                {activeFilterCount}
+              </span>
+            )}
+          </button>
+
+          {/* Desktop multi-condition filter popover */}
+          <div className="hidden items-center gap-1.5 md:flex">
+            <Popover.Root>
+              <Popover.Trigger asChild>
+                <button
+                  type="button"
+                  className={`inline-flex h-7 items-center gap-1.5 rounded-full px-3 text-xs font-medium transition ${
+                    filters.length > 0
+                      ? 'bg-[var(--primary-soft)] text-[var(--primary-text)] hover:bg-[var(--primary-soft-hover)]'
+                      : 'bg-[var(--block)] text-[var(--text-2)] tb-hover-block hover:text-[var(--text)]'
+                  }`}
+                >
+                  <Filter className="h-3 w-3" />
+                  <span>{t('filterBtn')}</span>
+                  {filters.length > 0 && (
+                    <span className="rounded-full bg-[var(--brand)] px-1.5 text-[10px] leading-4 text-white">
+                      {filters.length}
+                    </span>
+                  )}
+                </button>
+              </Popover.Trigger>
+              <Popover.Portal>
+                <Popover.Content
+                  align="start"
+                  sideOffset={6}
+                  collisionPadding={overlayCollisionPadding()}
+                  className="z-[85] w-[380px] rounded-2xl bg-[var(--overlay)] p-3.5 text-[var(--text)] animate-in fade-in-0 zoom-in-95 duration-150"
+                  style={{ boxShadow: 'var(--overlay-shadow)' }}
+                >
+                  {filterEditorBody}
+                </Popover.Content>
+              </Popover.Portal>
+            </Popover.Root>
+
+            {!hideGroupBy && (
+              <div className="inline-flex items-center gap-1">
+                <AppSelect
+                  variant="pill"
+                  value={groupByFieldId ?? ''}
+                  onValueChange={(v) => onGroupByChange(v || null)}
+                  options={groupableOptions}
+                  active={Boolean(groupByFieldId)}
+                />
+              </div>
+            )}
+
+            {sorts.length > 0 && (
+              <button
+                type="button"
+                onClick={() => onSortsChange([])}
+                className="inline-flex h-7 items-center gap-1 rounded-full bg-[var(--primary-soft)] px-2.5 text-xs font-medium text-[var(--primary-text)] hover:bg-[var(--primary-soft-hover)]"
+                title={t('clearSort')}
+              >
+                {sorts[0].direction === 'asc' ? (
+                  <ArrowUpNarrowWide className="h-3 w-3" />
+                ) : (
+                  <ArrowDownWideNarrow className="h-3 w-3" />
+                )}
+                <span>
+                  {fields.find((f) => f.id === sorts[0].field_id)?.name ?? ''}
+                </span>
+                <X className="h-3 w-3" />
+              </button>
+            )}
+
+            {selectedCount > 0 && (
+              <button
+                type="button"
+                onClick={onBatchDelete}
+                className="inline-flex h-7 items-center gap-1 rounded-full bg-[var(--danger-soft)] px-3 text-xs font-medium text-[var(--danger-text)] transition hover:opacity-85"
+              >
+                <Trash2 className="h-3 w-3" />
+                <span>
+                  {t('batchDelete')} ({selectedCount})
+                </span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Right: Sync badge + Import / Export / Share */}
+        <div className="flex shrink-0 items-center gap-1.5">
+          <span
+            className="hidden items-center gap-1.5 rounded-full bg-[var(--block)] px-2.5 py-1 text-[11px] text-[var(--text-3)] lg:inline-flex"
+            title={sseConnected ? t('liveSynced') : t('syncOffline')}
+          >
+            <span
+              className={`h-1.5 w-1.5 rounded-full ${
+                sseConnected ? 'bg-[var(--brand)]' : 'bg-[var(--warning)]'
+              }`}
+            />
+            <span className="tabular-nums">
+              {filteredCount === totalCount
+                ? t('rowsCount', { n: totalCount })
+                : `${filteredCount}/${totalCount}`}
+            </span>
+          </span>
+
+          <button
+            type="button"
+            onClick={onOpenImport}
+            className="inline-flex h-9 items-center gap-1.5 rounded-[10px] bg-[var(--block)] px-2.5 text-xs font-medium text-[var(--text)] tb-hover-block md:h-7 md:rounded-full md:px-3"
+            title={t('importData')}
+          >
+            <Upload className="h-3.5 w-3.5 text-[var(--text-2)]" />
+            <span className="hidden sm:inline">{t('importData')}</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={exporting}
+            onClick={onExportXlsx}
+            className="inline-flex h-9 items-center gap-1.5 rounded-[10px] bg-[var(--block)] px-2.5 text-xs font-medium text-[var(--text)] tb-hover-block disabled:opacity-50 md:h-7 md:rounded-full md:px-3"
+            title={t('exportXlsx')}
+          >
+            <Download className="h-3.5 w-3.5 text-[var(--text-2)]" />
+            <span className="hidden sm:inline">
+              {exporting ? t('exporting') : t('exportXlsx')}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenShare}
+            className="inline-flex h-9 items-center gap-1.5 rounded-[10px] bg-[var(--block)] px-2.5 text-xs font-medium text-[var(--text)] tb-hover-block md:h-7 md:rounded-full md:px-3"
+            title={t('shareToGroup')}
+          >
+            <Send className="h-3.5 w-3.5 text-[var(--primary-text)]" />
+            <span className="hidden sm:inline">{t('shareToGroup')}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Mobile collapsible filter drawer-inline */}
+      {mobileFiltersOpen && (
+        <div className="space-y-3 rounded-2xl bg-[var(--block)] p-3.5 md:hidden">
+          {filterEditorBody}
+          {!hideGroupBy && (
+            <div className="space-y-1 border-t border-[var(--separator)] pt-2.5">
+              <div className="flex items-center gap-1 text-xs font-medium text-[var(--text-2)]">
+                <Layers className="h-3.5 w-3.5" />
+                <span>{t('groupBy')}</span>
+              </div>
+              <AppSelect
+                variant="field"
+                value={groupByFieldId ?? ''}
+                onValueChange={(v) => {
+                  onGroupByChange(v || null)
+                  setMobileFiltersOpen(false)
+                }}
+                options={groupableOptions}
+              />
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
