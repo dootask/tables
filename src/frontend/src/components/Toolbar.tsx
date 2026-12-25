@@ -233,7 +233,7 @@ export function Toolbar({
       <div className="flex w-full flex-wrap items-center justify-between gap-2 md:flex-nowrap">
         {/* Left: Search + Desktop Filter/Group/Sort + Batch Delete */}
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 md:flex-nowrap">
-          <div className="relative flex-1 md:w-52 md:flex-none">
+          <div className="relative flex-1 md:w-36 md:flex-none xl:w-44">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--text-3)]" />
             <input
               type="text"
@@ -278,7 +278,7 @@ export function Toolbar({
               <Popover.Trigger asChild>
                 <button
                   type="button"
-                  className={`inline-flex h-7 items-center gap-1.5 rounded-full px-3 text-xs font-medium transition ${
+                  className={`inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2.5 text-xs font-medium transition ${
                     filters.length > 0
                       ? 'bg-[var(--primary-soft)] text-[var(--primary-text)] hover:bg-[var(--primary-soft-hover)]'
                       : 'bg-[var(--fill)] text-[var(--text-2)] hover:bg-[var(--fill-hover)] hover:text-[var(--text)]'
@@ -323,7 +323,7 @@ export function Toolbar({
               <Popover.Trigger asChild>
                 <button
                   type="button"
-                  className={`inline-flex h-7 items-center gap-1.5 rounded-full px-3 text-xs font-medium transition ${
+                  className={`inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2.5 text-xs font-medium transition ${
                     hiddenFieldIds.length > 0
                       ? 'bg-[var(--primary-soft)] text-[var(--primary-text)] hover:bg-[var(--primary-soft-hover)]'
                       : 'bg-[var(--fill)] text-[var(--text-2)] hover:bg-[var(--fill-hover)] hover:text-[var(--text)]'
@@ -398,7 +398,7 @@ export function Toolbar({
             <button
               type="button"
               onClick={onOpenFormatRules}
-              className={`inline-flex h-7 items-center gap-1.5 rounded-full px-3 text-xs font-medium transition ${
+              className={`inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2.5 text-xs font-medium transition ${
                 activeFormatRulesCount > 0
                   ? 'bg-[var(--primary-soft)] text-[var(--primary-text)] hover:bg-[var(--primary-soft-hover)]'
                   : 'bg-[var(--fill)] text-[var(--text-2)] hover:bg-[var(--fill-hover)] hover:text-[var(--text)]'
@@ -468,7 +468,7 @@ export function Toolbar({
           <button
             type="button"
             onClick={onAIAnalyze}
-            className="inline-flex h-9 items-center gap-1.5 rounded-[10px] bg-[var(--block)] px-2.5 text-xs font-medium text-[var(--primary-text)] tb-hover-block md:h-7 md:rounded-full md:bg-[var(--primary-soft)] md:px-3 md:hover:bg-[var(--primary-soft-hover)]"
+            className="inline-flex h-9 shrink-0 items-center gap-1 whitespace-nowrap rounded-[10px] bg-[var(--block)] px-2.5 text-xs font-medium text-[var(--primary-text)] tb-hover-block md:h-7 md:rounded-full md:bg-[var(--primary-soft)] md:px-2.5 md:hover:bg-[var(--primary-soft-hover)]"
             title={t('aiAnalyze')}
           >
             <Sparkles className="h-3.5 w-3.5" />
@@ -478,7 +478,7 @@ export function Toolbar({
           <button
             type="button"
             onClick={onOpenImport}
-            className="inline-flex h-9 items-center gap-1.5 rounded-[10px] bg-[var(--block)] px-2.5 text-xs font-medium text-[var(--text)] tb-hover-block md:h-7 md:rounded-full md:bg-[var(--fill)] md:px-3 md:hover:bg-[var(--fill-hover)]"
+            className="inline-flex h-9 shrink-0 items-center gap-1 whitespace-nowrap rounded-[10px] bg-[var(--block)] px-2.5 text-xs font-medium text-[var(--text)] tb-hover-block md:h-7 md:rounded-full md:bg-[var(--fill)] md:px-2.5 md:hover:bg-[var(--fill-hover)]"
             title={t('importData')}
           >
             <Upload className="h-3.5 w-3.5 text-[var(--text-2)]" />
@@ -489,7 +489,7 @@ export function Toolbar({
             type="button"
             disabled={exporting}
             onClick={onExportXlsx}
-            className="inline-flex h-9 items-center gap-1.5 rounded-[10px] bg-[var(--block)] px-2.5 text-xs font-medium text-[var(--text)] tb-hover-block disabled:opacity-50 md:h-7 md:rounded-full md:bg-[var(--fill)] md:px-3 md:hover:bg-[var(--fill-hover)]"
+            className="inline-flex h-9 shrink-0 items-center gap-1 whitespace-nowrap rounded-[10px] bg-[var(--block)] px-2.5 text-xs font-medium text-[var(--text)] tb-hover-block disabled:opacity-50 md:h-7 md:rounded-full md:bg-[var(--fill)] md:px-2.5 md:hover:bg-[var(--fill-hover)]"
             title={t('exportXlsx')}
           >
             <Download className="h-3.5 w-3.5 text-[var(--text-2)]" />
@@ -501,11 +501,11 @@ export function Toolbar({
           <button
             type="button"
             onClick={onOpenShare}
-            className="inline-flex h-9 items-center gap-1.5 rounded-[10px] bg-[var(--block)] px-2.5 text-xs font-medium text-[var(--text)] tb-hover-block md:h-7 md:rounded-full md:bg-[var(--fill)] md:px-3 md:hover:bg-[var(--fill-hover)]"
-            title={t('shareToGroup')}
+            className="inline-flex h-9 shrink-0 items-center gap-1 whitespace-nowrap rounded-[10px] bg-[var(--block)] px-2.5 text-xs font-medium text-[var(--text)] tb-hover-block md:h-7 md:rounded-full md:bg-[var(--fill)] md:px-2.5 md:hover:bg-[var(--fill-hover)]"
+            title={t('shareModalTitle')}
           >
             <Send className="h-3.5 w-3.5 text-[var(--primary-text)]" />
-            <span className="hidden sm:inline">{t('shareToGroup')}</span>
+            <span className="hidden sm:inline">{t('shareModalTitle')}</span>
           </button>
         </div>
       </div>

@@ -251,7 +251,7 @@ export function ShareDialogModal({
     ...views.map((v) => ({ value: v.id, label: v.name })),
   ]
 
-  const dialogOptions = dialogs.map((d) => ({
+  const dialogOptions = (Array.isArray(dialogs) ? dialogs : []).map((d) => ({
     value: String(d.id),
     label: d.people ? `${d.name} (${d.people})` : d.name,
   }))

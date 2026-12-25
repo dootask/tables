@@ -289,8 +289,15 @@ export function uploadExportApi(body: {
 }
 
 // DooTask Dialogs & Share
-export function fetchDooTaskDialogs(): Promise<DooTaskDialog[]> {
-  return request<DooTaskDialog[]>('/dootask/dialogs')
+export async function fetchDooTaskDialogs(): Promise<DooTaskDialog[]> {
+  const raw = await request<unknown>('/dootask/dialogs')
+  if (Array.isArray(raw)) return raw as DooTaskDialog[]
+  if (raw && typeof raw === 'object') {
+    const obj = raw as Record<string, unknown>
+    if (Array.isArray(obj.data)) return obj.data as DooTaskDialog[]
+    if (Array.isArray(obj.items)) return obj.items as DooTaskDialog[]
+  }
+  return []
 }
 
 export function shareTableToDialogApi(
