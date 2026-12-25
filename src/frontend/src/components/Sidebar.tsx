@@ -55,21 +55,21 @@ export function Sidebar({
 
   const content = (
     <div className="flex h-full flex-col">
-      <div className="flex items-center justify-between px-3 py-2.5">
+      <div className="flex h-12 shrink-0 items-center justify-between border-b border-[var(--separator)] px-3.5">
         <span className="text-xs font-semibold uppercase tracking-wide text-[var(--text-3)]">
           {t('workbooks')}
         </span>
         <button
           type="button"
           onClick={onCreateWorkbook}
-          className="inline-flex h-6 items-center gap-1 rounded-md bg-[var(--fill)] px-2 text-xs font-medium text-[var(--text)] transition hover:bg-[var(--fill-hover)]"
+          className="inline-flex h-7 items-center gap-1 rounded-full bg-[var(--fill)] px-2.5 text-xs font-medium text-[var(--text)] transition hover:bg-[var(--fill-hover)]"
         >
           <Plus className="h-3.5 w-3.5" />
           <span>{t('newRecordShort')}</span>
         </button>
       </div>
 
-      <div className="flex-1 space-y-1 overflow-y-auto px-2 pb-4">
+      <div className="flex-1 space-y-1 overflow-y-auto px-2.5 py-2.5">
         {workbooks.length === 0 ? (
           <div className="rounded-xl bg-[var(--fill-subtle)] px-3 py-6 text-center text-xs text-[var(--text-3)]">
             {t('emptyWorkbooks')}
@@ -247,9 +247,9 @@ export function Sidebar({
 
   return (
     <>
-      {/* Desktop collapsible sidebar */}
+      {/* Desktop collapsible sidebar (flush inside unified workspace card) */}
       {desktopOpen && (
-        <aside className="hidden w-60 shrink-0 flex-col rounded-2xl bg-[var(--block)] md:flex">
+        <aside className="hidden w-[224px] shrink-0 flex-col border-r border-[var(--separator)] bg-[var(--block-2)]/75 md:flex">
           {content}
         </aside>
       )}

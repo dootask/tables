@@ -106,6 +106,13 @@ export function App() {
 
   // Modals & Drawers
   const [detailRecordId, setDetailRecordId] = useState<string | null>(null)
+  const [createDrawer, setCreateDrawer] = useState<{
+    open: boolean
+    initialCells?: Record<string, CellValue>
+  }>({ open: false })
+  const [autoFocusRecordId, setAutoFocusRecordId] = useState<string | null>(
+    null,
+  )
   const [fieldModal, setFieldModal] = useState<{
     open: boolean
     field: Field | null
@@ -398,6 +405,7 @@ export function App() {
 
   async function handleCreateRecord(
     initialCells: Record<string, CellValue> = {},
+    options?: { autoFocusInline?: boolean },
   ) {
     if (!activeTableId) return
     try {
@@ -417,9 +425,8 @@ export function App() {
           ),
         })),
       )
-      // On mobile, open detail drawer immediately for smooth entry
-      if (window.innerWidth < 768) {
-        setDetailRecordId(created.id)
+      if (options?.autoFocusInline && window.innerWidth >= 768) {
+        setAutoFocusRecordId(created.id)
       }
     } catch (err) {
       await showToast('error', (err as Error).message)
@@ -760,14 +767,13 @@ export function App() {
 
       {/* Transparent, borderless immersive topbar aligned with DooTask capsule */}
       <header
-        className="flex shrink-0 items-center gap-2.5 bg-transparent md:gap-3"
+        className="flex shrink-0 items-center gap-2.5 bg-transparent pl-4 md:gap-3 md:pl-6"
         style={{
           paddingTop: 'var(--capsule-top, 12px)',
-          paddingBottom: '10px',
-          paddingLeft: '16px',
-          paddingRight: 'var(--capsule-inset, 16px)',
+          paddingBottom: '12px',
+          paddingRight: 'var(--capsule-inset, 24px)',
           minHeight:
-            'calc(var(--capsule-top, 12px) + var(--capsule-height, 30px) + 10px)',
+            'calc(var(--capsule-top, 12px) + var(--capsule-height, 30px) + 12px)',
         }}
       >
         <div className="flex min-w-0 flex-1 items-center gap-2.5 md:gap-3">
@@ -834,7 +840,10 @@ export function App() {
           <button
             type="button"
             disabled={!activeTableId}
-            onClick={() => void handleCreateRecord()}
+            onClick={() => {
+              setDetailRecordId(null)
+              setCreateDrawer({ open: true })
+            }}
             className="inline-flex h-[var(--capsule-height,30px)] shrink-0 items-center justify-center gap-1 rounded-full bg-primary px-3.5 text-[13px] font-medium text-primary-foreground transition tb-hover-primary disabled:opacity-50 md:h-8"
           >
             <Plus className="h-3.5 w-3.5" />
@@ -867,41 +876,48 @@ export function App() {
         </div>
       </div>
 
-      {/* Main Content Area: Sidebar + Active Workspace */}
-      <div className="flex min-h-0 flex-1 gap-3 overflow-hidden px-4 pb-3 pt-1 md:px-5 md:pb-4">
-        <Sidebar
-          workbooks={workbooks}
-          activeWorkbookId={activeWorkbookId}
-          activeTableId={activeTableId}
-          desktopOpen={sidebarDesktopOpen && activeTab !== 'templates'}
-          mobileOpen={sidebarMobileOpen}
-          onCloseMobile={() => setSidebarMobileOpen(false)}
-          onSelectTable={(wbId, tblId) => {
-            setActiveWorkbookId(wbId)
-            setActiveTableId(tblId)
-            if (activeTab === 'templates') setActiveTab('grid')
-          }}
-          onCreateWorkbook={() =>
-            setWorkbookModal({ open: true, workbook: null })
-          }
-          onEditWorkbook={(wb) =>
-            setWorkbookModal({ open: true, workbook: wb })
-          }
-          onDeleteWorkbook={(wb) => void handleDeleteWorkbook(wb)}
-          onCreateTable={(wbId) =>
-            setTableModal({ open: true, workbookId: wbId, table: null })
-          }
-          onEditTable={(tbl) =>
-            setTableModal({
-              open: true,
-              workbookId: tbl.workbook_id,
-              table: tbl,
-            })
-          }
-          onDeleteTable={(tbl) => void handleDeleteTable(tbl)}
-        />
+      {/* Main Content Area: Symmetrical outer padding + unified desktop workspace card */}
+      <div className="flex min-h-0 flex-1 overflow-hidden px-4 pb-4 pt-0.5 md:px-6 md:pb-6">
+        <div
+          className={`flex min-h-0 min-w-0 flex-1 overflow-hidden ${
+            activeTab === 'templates'
+              ? ''
+              : 'md:rounded-2xl md:border md:border-[var(--separator)] md:bg-[var(--block)]'
+          }`}
+        >
+          <Sidebar
+            workbooks={workbooks}
+            activeWorkbookId={activeWorkbookId}
+            activeTableId={activeTableId}
+            desktopOpen={sidebarDesktopOpen && activeTab !== 'templates'}
+            mobileOpen={sidebarMobileOpen}
+            onCloseMobile={() => setSidebarMobileOpen(false)}
+            onSelectTable={(wbId, tblId) => {
+              setActiveWorkbookId(wbId)
+              setActiveTableId(tblId)
+              if (activeTab === 'templates') setActiveTab('grid')
+            }}
+            onCreateWorkbook={() =>
+              setWorkbookModal({ open: true, workbook: null })
+            }
+            onEditWorkbook={(wb) =>
+              setWorkbookModal({ open: true, workbook: wb })
+            }
+            onDeleteWorkbook={(wb) => void handleDeleteWorkbook(wb)}
+            onCreateTable={(wbId) =>
+              setTableModal({ open: true, workbookId: wbId, table: null })
+            }
+            onEditTable={(tbl) =>
+              setTableModal({
+                open: true,
+                workbookId: tbl.workbook_id,
+                table: tbl,
+              })
+            }
+            onDeleteTable={(tbl) => void handleDeleteTable(tbl)}
+          />
 
-        <main className="flex min-h-0 min-w-0 flex-1 flex-col gap-2.5 overflow-hidden">
+          <main className="flex min-h-0 min-w-0 flex-1 flex-col gap-2.5 overflow-hidden md:gap-0">
           {activeTab === 'templates' ? (
             <TemplatesView
               templates={templates}
@@ -1004,8 +1020,15 @@ export function App() {
                   onCellCommit={(rid, fid, val) =>
                     void handleCellCommit(rid, fid, val)
                   }
-                  onOpenRecord={(rec) => setDetailRecordId(rec.id)}
-                  onCreateRecord={(cells) => void handleCreateRecord(cells)}
+                  onOpenRecord={(rec) => {
+                    setCreateDrawer({ open: false })
+                    setDetailRecordId(rec.id)
+                  }}
+                  onCreateRecord={(cells) =>
+                    void handleCreateRecord(cells, { autoFocusInline: true })
+                  }
+                  autoFocusRecordId={autoFocusRecordId}
+                  onAutoFocusConsumed={() => setAutoFocusRecordId(null)}
                   onDeleteRecord={(rec) => void handleDeleteRecord(rec)}
                   onCreateTaskFromRecord={(rec) =>
                     void handleCreateTaskFromRecord(rec)
@@ -1052,8 +1075,14 @@ export function App() {
                   onMoveRecord={(rid, fid, optId) =>
                     void handleCellCommit(rid, fid, optId)
                   }
-                  onOpenRecord={(rec) => setDetailRecordId(rec.id)}
-                  onCreateRecord={(cells) => void handleCreateRecord(cells)}
+                  onOpenRecord={(rec) => {
+                    setCreateDrawer({ open: false })
+                    setDetailRecordId(rec.id)
+                  }}
+                  onCreateRecord={(cells) => {
+                    setDetailRecordId(null)
+                    setCreateDrawer({ open: true, initialCells: cells })
+                  }}
                   onCreateTaskFromRecord={(rec) =>
                     void handleCreateTaskFromRecord(rec)
                   }
@@ -1069,14 +1098,23 @@ export function App() {
             </>
           )}
         </main>
+        </div>
       </div>
 
-      {/* Record Detail Right Slide-Over Drawer */}
+      {/* Record Create & Detail Right Slide-Over Drawer */}
       <RecordDetailDrawer
         record={detailRecord}
+        createOpen={createDrawer.open}
+        createInitialCells={createDrawer.initialCells}
         fields={fields}
-        onClose={() => setDetailRecordId(null)}
+        onClose={() => {
+          setDetailRecordId(null)
+          setCreateDrawer({ open: false })
+        }}
         onCommitCell={(rid, fid, val) => void handleCellCommit(rid, fid, val)}
+        onCreateSubmit={async (cells) => {
+          await handleCreateRecord(cells)
+        }}
         onCreateTask={(rec) => void handleCreateTaskFromRecord(rec)}
         onDelete={(rec) => void handleDeleteRecord(rec)}
       />

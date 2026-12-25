@@ -204,15 +204,15 @@ export function Toolbar({
   )
 
   return (
-    <div className="space-y-2">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+    <div className="shrink-0 space-y-2 md:space-y-0 md:border-b md:border-[var(--separator)] md:bg-[var(--block)] md:px-4">
+      <div className="flex flex-wrap items-center justify-between gap-2 md:h-12 md:flex-nowrap">
         {/* Left: Search + Desktop Filter/Group/Sort + Batch Delete */}
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
-          <div className="relative flex-1 md:w-56 md:flex-none">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 md:flex-nowrap">
+          <div className="relative flex-1 md:w-52 md:flex-none">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--text-3)]" />
             <input
               type="text"
-              className="tb-input with-icon md:!rounded-full"
+              className="tb-input with-icon md:!h-7 md:!rounded-full md:!text-xs"
               value={keyword}
               onChange={(e) => onKeywordChange(e.target.value)}
               placeholder={t('searchPlaceholder')}
@@ -256,7 +256,7 @@ export function Toolbar({
                   className={`inline-flex h-7 items-center gap-1.5 rounded-full px-3 text-xs font-medium transition ${
                     filters.length > 0
                       ? 'bg-[var(--primary-soft)] text-[var(--primary-text)] hover:bg-[var(--primary-soft-hover)]'
-                      : 'bg-[var(--block)] text-[var(--text-2)] tb-hover-block hover:text-[var(--text)]'
+                      : 'bg-[var(--fill)] text-[var(--text-2)] hover:bg-[var(--fill-hover)] hover:text-[var(--text)]'
                   }`}
                 >
                   <Filter className="h-3 w-3" />
@@ -330,7 +330,7 @@ export function Toolbar({
         {/* Right: Sync badge + Import / Export / Share */}
         <div className="flex shrink-0 items-center gap-1.5">
           <span
-            className="hidden items-center gap-1.5 rounded-full bg-[var(--block)] px-2.5 py-1 text-[11px] text-[var(--text-3)] lg:inline-flex"
+            className="hidden items-center gap-1.5 rounded-full bg-[var(--fill-subtle)] px-2.5 py-1 text-[11px] text-[var(--text-3)] lg:inline-flex"
             title={sseConnected ? t('liveSynced') : t('syncOffline')}
           >
             <span
@@ -348,7 +348,7 @@ export function Toolbar({
           <button
             type="button"
             onClick={onOpenImport}
-            className="inline-flex h-9 items-center gap-1.5 rounded-[10px] bg-[var(--block)] px-2.5 text-xs font-medium text-[var(--text)] tb-hover-block md:h-7 md:rounded-full md:px-3"
+            className="inline-flex h-9 items-center gap-1.5 rounded-[10px] bg-[var(--block)] px-2.5 text-xs font-medium text-[var(--text)] tb-hover-block md:h-7 md:rounded-full md:bg-[var(--fill)] md:px-3 md:hover:bg-[var(--fill-hover)]"
             title={t('importData')}
           >
             <Upload className="h-3.5 w-3.5 text-[var(--text-2)]" />
@@ -359,7 +359,7 @@ export function Toolbar({
             type="button"
             disabled={exporting}
             onClick={onExportXlsx}
-            className="inline-flex h-9 items-center gap-1.5 rounded-[10px] bg-[var(--block)] px-2.5 text-xs font-medium text-[var(--text)] tb-hover-block disabled:opacity-50 md:h-7 md:rounded-full md:px-3"
+            className="inline-flex h-9 items-center gap-1.5 rounded-[10px] bg-[var(--block)] px-2.5 text-xs font-medium text-[var(--text)] tb-hover-block disabled:opacity-50 md:h-7 md:rounded-full md:bg-[var(--fill)] md:px-3 md:hover:bg-[var(--fill-hover)]"
             title={t('exportXlsx')}
           >
             <Download className="h-3.5 w-3.5 text-[var(--text-2)]" />
@@ -371,7 +371,7 @@ export function Toolbar({
           <button
             type="button"
             onClick={onOpenShare}
-            className="inline-flex h-9 items-center gap-1.5 rounded-[10px] bg-[var(--block)] px-2.5 text-xs font-medium text-[var(--text)] tb-hover-block md:h-7 md:rounded-full md:px-3"
+            className="inline-flex h-9 items-center gap-1.5 rounded-[10px] bg-[var(--block)] px-2.5 text-xs font-medium text-[var(--text)] tb-hover-block md:h-7 md:rounded-full md:bg-[var(--fill)] md:px-3 md:hover:bg-[var(--fill-hover)]"
             title={t('shareToGroup')}
           >
             <Send className="h-3.5 w-3.5 text-[var(--primary-text)]" />

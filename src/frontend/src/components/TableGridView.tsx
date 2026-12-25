@@ -67,6 +67,8 @@ interface TableGridViewProps {
   onGroupByField: (fieldId: string | null) => void
   summaryConfig: Record<string, SummaryAggType>
   onSummaryChange: (fieldId: string, agg: SummaryAggType) => void
+  autoFocusRecordId?: string | null
+  onAutoFocusConsumed?: () => void
 }
 
 type FlatRowItem =
@@ -108,6 +110,8 @@ export function TableGridView({
   onGroupByField,
   summaryConfig,
   onSummaryChange,
+  autoFocusRecordId,
+  onAutoFocusConsumed,
 }: TableGridViewProps) {
   const { t } = useLocale()
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -197,7 +201,7 @@ export function TableGridView({
   }, [groupField, records, collapsedGroups, t])
 
   const columns = useMemo<ColumnDef<TableRecord>[]>(() => {
-    return orderedFields.map((field) => ({
+    return orderedFields.map((field, idx) => ({
       id: field.id,
       header: () => field.name,
       size: resizingWidth[field.id] ?? field.width ?? 150,
@@ -207,10 +211,18 @@ export function TableGridView({
           record={row.original}
           onCommit={(fid, val) => onCellCommit(row.original.id, fid, val)}
           mode="grid"
+          autoFocus={idx === 0 && row.original.id === autoFocusRecordId}
+          onAutoFocusConsumed={onAutoFocusConsumed}
         />
       ),
     }))
-  }, [orderedFields, resizingWidth, onCellCommit])
+  }, [
+    orderedFields,
+    resizingWidth,
+    onCellCommit,
+    autoFocusRecordId,
+    onAutoFocusConsumed,
+  ])
 
   const table = useReactTable({
     data: records,
@@ -219,10 +231,10 @@ export function TableGridView({
     getRowId: (row) => row.id,
   })
 
-  const rowById = useMemo(() => {
-    const map = new Map(table.getRowModel().rows.map((r) => [r.original.id, r]))
-    return map
-  }, [table])
+  // Must NOT memoize on `[table]` alone because TanStack Table's instance ref is stable across data updates!
+  const rowById = new Map(
+    table.getRowModel().rows.map((r) => [r.original.id, r]),
+  )
 
   const rowVirtualizer = useVirtualizer({
     count: flatRows.length,
@@ -278,7 +290,7 @@ export function TableGridView({
   // Empty state
   if (records.length === 0 && fields.length > 0) {
     return (
-      <div className="flex flex-1 flex-col items-center justify-center rounded-2xl bg-[var(--block)] p-10 text-center">
+      <div className="flex flex-1 flex-col items-center justify-center rounded-2xl bg-[var(--block)] p-10 text-center md:rounded-none">
         <div className="text-sm font-semibold text-[var(--text)]">
           {t('emptyRecords')}
         </div>
@@ -300,7 +312,7 @@ export function TableGridView({
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {/* Desktop Virtualized Spreadsheet Grid (>= 768px) */}
-      <div className="hidden min-h-0 flex-1 flex-col overflow-hidden rounded-2xl bg-[var(--block)] md:flex">
+      <div className="hidden min-h-0 flex-1 flex-col overflow-hidden bg-[var(--block)] md:flex">
         <div ref={scrollRef} className="relative flex-1 overflow-auto">
           <div style={{ minWidth: totalTableWidth }}>
             {/* Sticky Header */}

@@ -1,7 +1,9 @@
+import { useEffect, useMemo, useState } from 'react'
 import {
   AlertCircle,
   ExternalLink,
   ListPlus,
+  Plus,
   Sigma,
   Trash2,
 } from 'lucide-react'
@@ -10,31 +12,73 @@ import { FieldTypeIcon } from '@/components/ui/Badge'
 import { AnimatedDrawer } from '@/components/ui/ModalShell'
 import { openDooTaskTask } from '@/lib/dootask'
 import { getDisplayText, getPrimaryField } from '@/lib/format'
-import { validateFormula } from '@/lib/formula-engine'
+import {
+  recomputeRecordLocally,
+  validateFormula,
+} from '@/lib/formula-engine'
 import { useLocale } from '@/lib/i18n'
 import type { CellValue, Field, TableRecord } from '@/lib/types'
 
 interface RecordDetailDrawerProps {
   record: TableRecord | null
+  createOpen?: boolean
+  createInitialCells?: Record<string, CellValue>
   fields: Field[]
   onClose: () => void
   onCommitCell: (recordId: string, fieldId: string, value: CellValue) => void
+  onCreateSubmit?: (cells: Record<string, CellValue>) => Promise<void>
   onCreateTask: (record: TableRecord) => void
   onDelete: (record: TableRecord) => void
 }
 
 export function RecordDetailDrawer({
   record,
+  createOpen = false,
+  createInitialCells,
   fields,
   onClose,
   onCommitCell,
+  onCreateSubmit,
   onCreateTask,
   onDelete,
 }: RecordDetailDrawerProps) {
   const { t } = useLocale()
+  const isCreate = createOpen && !record
+  const open = Boolean(record) || createOpen
+
+  const [draftCells, setDraftCells] = useState<Record<string, CellValue>>({})
+  const [submitting, setSubmitting] = useState(false)
+
+  useEffect(() => {
+    if (createOpen) {
+      setDraftCells(createInitialCells ? { ...createInitialCells } : {})
+      setSubmitting(false)
+    }
+  }, [createOpen, createInitialCells])
+
+  const draftRecord = useMemo<TableRecord | null>(() => {
+    if (!isCreate) return null
+    const base: TableRecord = {
+      id: '__draft__',
+      table_id: '',
+      cells: draftCells,
+      computed: {},
+      version: 1,
+      sort_order: 0,
+      created_by: 0,
+      updated_by: 0,
+      created_at: '',
+      updated_at: '',
+    }
+    return recomputeRecordLocally(fields, base)
+  }, [isCreate, draftCells, fields])
+
+  const activeRecord = isCreate ? draftRecord : record
+
   const primary = getPrimaryField(fields)
-  const title =
-    record && primary
+  const title = isCreate
+    ? t('newRecord')
+    : record && primary
       ? getDisplayText(primary, record) || t('recordDetail')
       : t('recordDetail')
 
@@ -42,9 +86,20 @@ export function RecordDetailDrawer({
   const formulaFields = fields.filter((f) => f.type === 'formula')
   const allFieldNames = fields.map((f) => f.name)
 
+  async function handleSubmitCreate() {
+    if (!onCreateSubmit || submitting) return
+    setSubmitting(true)
+    try {
+      await onCreateSubmit(draftCells)
+      onClose()
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
   return (
     <AnimatedDrawer
-      open={Boolean(record)}
+      open={open}
       onClose={onClose}
       title={title}
       headerRight={
@@ -60,7 +115,26 @@ export function RecordDetailDrawer({
         ) : null
       }
       footer={
-        record ? (
+        isCreate ? (
+          <>
+            <button
+              type="button"
+              onClick={onClose}
+              className="inline-flex h-8 items-center rounded-full bg-[var(--fill-button)] px-4 text-xs font-medium text-[var(--text)] transition hover:bg-[var(--fill-button-hover)]"
+            >
+              {t('cancel')}
+            </button>
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={() => void handleSubmitCreate()}
+              className="inline-flex h-8 items-center gap-1.5 rounded-full bg-[var(--brand)] px-4 text-xs font-medium text-white transition tb-hover-primary disabled:opacity-50"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              <span>{submitting ? t('saving') : t('create')}</span>
+            </button>
+          </>
+        ) : record ? (
           <>
             <div className="flex items-center gap-2">
               <button
@@ -91,7 +165,7 @@ export function RecordDetailDrawer({
         ) : null
       }
     >
-      {record && (
+      {activeRecord && (
         <div className="space-y-4">
           {/* Editable Fields */}
           <div className="space-y-3 rounded-2xl bg-[var(--block)] p-4">
@@ -110,8 +184,14 @@ export function RecordDetailDrawer({
                 <div className="min-w-0">
                   <CellRenderer
                     field={field}
-                    record={record}
-                    onCommit={(fid, val) => onCommitCell(record.id, fid, val)}
+                    record={activeRecord}
+                    onCommit={(fid, val) => {
+                      if (isCreate) {
+                        setDraftCells((prev) => ({ ...prev, [fid]: val }))
+                      } else if (record) {
+                        onCommitCell(record.id, fid, val)
+                      }
+                    }}
                     mode="drawer"
                   />
                 </div>
@@ -130,7 +210,7 @@ export function RecordDetailDrawer({
               <div className="space-y-2">
                 {formulaFields.map((ff) => {
                   const expr = ff.config.expression ?? ''
-                  const comp = record.computed[ff.id]
+                  const comp = activeRecord.computed[ff.id]
                   const validation = expr
                     ? validateFormula(expr, allFieldNames)
                     : null
@@ -146,7 +226,7 @@ export function RecordDetailDrawer({
                         <div className="shrink-0">
                           <CellRenderer
                             field={ff}
-                            record={record}
+                            record={activeRecord}
                             onCommit={() => {}}
                             mode="drawer"
                           />

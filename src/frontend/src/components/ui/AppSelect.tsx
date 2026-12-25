@@ -41,7 +41,7 @@ export function AppSelect({
       ? `inline-flex h-7 items-center justify-between gap-1.5 rounded-full px-3 text-xs font-medium outline-none transition-colors whitespace-nowrap select-none disabled:opacity-50 ${
           isPillActive
             ? 'bg-[var(--primary-soft)] text-[var(--primary-text)] hover:bg-[var(--primary-soft-hover)]'
-            : 'bg-[var(--block)] text-[var(--text-2)] tb-hover-block hover:text-[var(--text)]'
+            : 'bg-[var(--fill)] text-[var(--text-2)] hover:bg-[var(--fill-hover)] hover:text-[var(--text)]'
         } ${className}`
       : variant === 'compact'
         ? `inline-flex h-7 items-center justify-between gap-1 rounded-lg bg-[var(--fill)] px-2 text-xs text-[var(--text)] outline-none transition-colors hover:bg-[var(--fill-hover)] disabled:opacity-50 ${className}`

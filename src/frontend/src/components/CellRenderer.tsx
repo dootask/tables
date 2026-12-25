@@ -27,6 +27,8 @@ interface CellRendererProps {
   record: TableRecord
   onCommit: (fieldId: string, value: CellValue) => void
   mode?: 'grid' | 'drawer'
+  autoFocus?: boolean
+  onAutoFocusConsumed?: () => void
 }
 
 export function CellRenderer({
@@ -34,6 +36,8 @@ export function CellRenderer({
   record,
   onCommit,
   mode = 'grid',
+  autoFocus = false,
+  onAutoFocusConsumed,
 }: CellRendererProps) {
   const { t } = useLocale()
   const [editing, setEditing] = useState(false)
@@ -41,6 +45,18 @@ export function CellRenderer({
   const inputRef = useRef<HTMLInputElement>(null)
 
   const rawValue = record.cells[field.id]
+
+  useEffect(() => {
+    if (
+      autoFocus &&
+      mode === 'grid' &&
+      (field.type === 'text' || field.type === 'number' || field.type === 'url')
+    ) {
+      setDraft(rawValue !== null && rawValue !== undefined ? String(rawValue) : '')
+      setEditing(true)
+      onAutoFocusConsumed?.()
+    }
+  }, [autoFocus, mode, field.type, rawValue, onAutoFocusConsumed])
 
   useEffect(() => {
     if (editing) {
@@ -486,14 +502,16 @@ export function CellRenderer({
     if (mode === 'drawer') {
       return (
         <input
+          key={`${record.id}:${field.id}`}
           type="number"
           step="any"
           className="tb-input tabular-nums"
-          defaultValue={numVal ?? ''}
-          onBlur={(e) => {
+          value={numVal ?? ''}
+          placeholder="0"
+          onChange={(e) => {
             const raw = e.target.value.trim()
             const next = raw === '' ? null : Number(raw)
-            if (next !== numVal && (next === null || Number.isFinite(next))) {
+            if (next === null || Number.isFinite(next)) {
               onCommit(field.id, next)
             }
           }}
@@ -542,9 +560,15 @@ export function CellRenderer({
           setDraft(numVal !== null ? String(numVal) : '')
           setEditing(true)
         }}
-        className="flex h-full min-h-[26px] w-full cursor-text items-center justify-end truncate text-[13px] tabular-nums text-[var(--text)]"
+        className="-mx-1 flex h-full min-h-[28px] w-full cursor-text items-center justify-end truncate rounded px-1 text-[13px] tabular-nums text-[var(--text)] transition hover:bg-[var(--fill-subtle)]"
       >
-        {numVal !== null ? formatNumberValue(numVal, field.config) : ''}
+        {numVal !== null ? (
+          formatNumberValue(numVal, field.config)
+        ) : (
+          <span className="text-xs text-[var(--text-4)] opacity-0 transition group-hover:opacity-60">
+            —
+          </span>
+        )}
       </div>
     )
   }
@@ -554,14 +578,12 @@ export function CellRenderer({
   if (mode === 'drawer') {
     return (
       <input
+        key={`${record.id}:${field.id}`}
         type="text"
         className="tb-input"
-        defaultValue={textStr}
-        onBlur={(e) => {
-          if (e.target.value !== textStr) {
-            onCommit(field.id, e.target.value)
-          }
-        }}
+        value={textStr}
+        placeholder={field.name}
+        onChange={(e) => onCommit(field.id, e.target.value)}
       />
     )
   }
@@ -598,13 +620,17 @@ export function CellRenderer({
         setDraft(textStr)
         setEditing(true)
       }}
-      className={`flex h-full min-h-[26px] w-full cursor-text items-center truncate text-[13px] ${
+      className={`-mx-1 flex h-full min-h-[28px] w-full cursor-text items-center truncate rounded px-1 text-[13px] transition hover:bg-[var(--fill-subtle)] ${
         field.is_primary
           ? 'font-medium text-[var(--text)]'
           : 'text-[var(--text)]'
       }`}
     >
-      {textStr}
+      {textStr || (
+        <span className="text-xs text-[var(--text-4)] opacity-0 transition group-hover:opacity-60">
+          —
+        </span>
+      )}
     </div>
   )
 }
