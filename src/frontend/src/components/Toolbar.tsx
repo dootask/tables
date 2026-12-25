@@ -204,8 +204,8 @@ export function Toolbar({
   )
 
   return (
-    <div className="shrink-0 space-y-2 md:space-y-0 md:border-b md:border-[var(--separator)] md:bg-[var(--block)] md:px-4">
-      <div className="flex flex-wrap items-center justify-between gap-2 md:h-12 md:flex-nowrap">
+    <div className="shrink-0 space-y-2 md:flex md:h-12 md:items-center md:space-y-0 md:border-b md:border-[var(--separator)] md:bg-[var(--block)] md:px-4">
+      <div className="flex w-full flex-wrap items-center justify-between gap-2 md:flex-nowrap">
         {/* Left: Search + Desktop Filter/Group/Sort + Batch Delete */}
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 md:flex-nowrap">
           <div className="relative flex-1 md:w-52 md:flex-none">

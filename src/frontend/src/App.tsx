@@ -447,6 +447,16 @@ export function App() {
           ? { ...prev, records: prev.records.filter((r) => r.id !== record.id) }
           : prev,
       )
+      setWorkbooks((prev) =>
+        prev.map((wb) => ({
+          ...wb,
+          tables: wb.tables.map((tb) =>
+            tb.id === activeTableId
+              ? { ...tb, record_count: Math.max(0, tb.record_count - 1) }
+              : tb,
+          ),
+        })),
+      )
       setSelectedIds((prev) => {
         const next = new Set(prev)
         next.delete(record.id)
