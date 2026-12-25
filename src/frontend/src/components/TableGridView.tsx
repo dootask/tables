@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   flexRender,
   getCoreRowModel,
@@ -22,37 +22,61 @@ import {
   Trash2,
 } from 'lucide-react'
 import { DropdownMenu } from 'radix-ui'
-import { CellRenderer } from '@/components/CellRenderer'
+import {
+  CellRenderer,
+  type CellEditCommitDirection,
+} from '@/components/CellRenderer'
 import { AppSelect } from '@/components/ui/AppSelect'
 import {
   FieldTypeIcon,
   MemberChip,
   OptionPill,
 } from '@/components/ui/Badge'
+import { previewDooTaskImages } from '@/lib/dootask'
+import { coerceImportedCell } from '@/lib/excel'
 import {
   computeSummaryValue,
+  evaluateFormatRulesForRecord,
   getDisplayText,
+  getFormatRulePalette,
   getPrimaryField,
+  normalizeImageRefs,
+  parseTsvClipboard,
   resolveSelectOption,
+  type EvaluatedRowFormatting,
 } from '@/lib/format'
 import { overlayCollisionPadding } from '@/lib/host-layout'
 import { useLocale } from '@/lib/i18n'
 import type {
   CellValue,
   Field,
+  FormatRule,
   MemberRef,
   SortRule,
   SummaryAggType,
   TableRecord,
 } from '@/lib/types'
 
+export interface GridPastePayload {
+  updates: Array<{ recordId: string; cells: Record<string, CellValue> }>
+  creates: Array<{ cells: Record<string, CellValue> }>
+  rowCount: number
+  colCount: number
+}
+
 interface TableGridViewProps {
+  /** Visible fields (already filtered by per-view hidden_field_ids) */
   fields: Field[]
+  /** Full field schema (used for MoonBit conditional formatting evaluation) */
+  allFields?: Field[]
   records: TableRecord[]
+  formatRules?: FormatRule[]
+  formulaEngineReady?: boolean
   selectedIds: Set<string>
   onToggleSelect: (id: string) => void
   onToggleSelectAll: () => void
   onCellCommit: (recordId: string, fieldId: string, value: CellValue) => void
+  onPasteGrid?: (payload: GridPastePayload) => Promise<void>
   onOpenRecord: (record: TableRecord) => void
   onCreateRecord: (initialCells?: Record<string, CellValue>) => void
   onDeleteRecord: (record: TableRecord) => void
@@ -89,13 +113,23 @@ const SELECT_COL_WIDTH = 42
 const ACTION_COL_WIDTH = 72
 const ROW_HEIGHT = 40
 
+function isInlineEditableType(type: Field['type']): boolean {
+  return (
+    type === 'text' || type === 'number' || type === 'url' || type === 'date'
+  )
+}
+
 export function TableGridView({
   fields,
+  allFields,
   records,
+  formatRules = [],
+  formulaEngineReady = false,
   selectedIds,
   onToggleSelect,
   onToggleSelectAll,
   onCellCommit,
+  onPasteGrid,
   onOpenRecord,
   onCreateRecord,
   onDeleteRecord,
@@ -115,10 +149,26 @@ export function TableGridView({
 }: TableGridViewProps) {
   const { t } = useLocale()
   const scrollRef = useRef<HTMLDivElement>(null)
+  const gridContainerRef = useRef<HTMLDivElement>(null)
   const [collapsedGroups, setCollapsedGroups] = useState<
     Record<string, boolean>
   >({})
   const [resizingWidth, setResizingWidth] = useState<Record<string, number>>({})
+
+  // Keyboard navigation & inline edit state
+  const [focusedCell, setFocusedCell] = useState<{
+    rowIdx: number
+    colIdx: number
+  } | null>(null)
+  const [isCellEditing, setIsCellEditing] = useState(false)
+  const [editSignal, setEditSignal] = useState<{
+    rowIdx: number
+    colIdx: number
+    seq: number
+    initialChar: string | null
+  } | null>(null)
+
+  const schemaFields = allFields ?? fields
 
   const orderedFields = useMemo(() => {
     const primary = getPrimaryField(fields)
@@ -127,8 +177,8 @@ export function TableGridView({
   }, [fields])
 
   const groupField = useMemo(
-    () => fields.find((f) => f.id === groupByFieldId) ?? null,
-    [fields, groupByFieldId],
+    () => schemaFields.find((f) => f.id === groupByFieldId) ?? null,
+    [schemaFields, groupByFieldId],
   )
 
   const flatRows: FlatRowItem[] = useMemo(() => {
@@ -200,21 +250,334 @@ export function TableGridView({
     return result
   }, [groupField, records, collapsedGroups, t])
 
+  // Visible ordered record list matching flatRows' visual rowIndex
+  const visibleRecords = useMemo(() => {
+    const out: TableRecord[] = []
+    for (const item of flatRows) {
+      if (item.kind === 'record') out.push(item.record)
+    }
+    return out
+  }, [flatRows])
+
+  // Map record.id -> visual rowIndex for focus & edit signal matching
+  const visualRowIdxById = useMemo(() => {
+    const map = new Map<string, number>()
+    visibleRecords.forEach((r, idx) => map.set(r.id, idx))
+    return map
+  }, [visibleRecords])
+
+  // Clamp focusedCell if rows/columns shrink
+  useEffect(() => {
+    if (!focusedCell) return
+    if (visibleRecords.length === 0 || orderedFields.length === 0) {
+      setFocusedCell(null)
+      return
+    }
+    if (
+      focusedCell.rowIdx >= visibleRecords.length ||
+      focusedCell.colIdx >= orderedFields.length
+    ) {
+      setFocusedCell({
+        rowIdx: Math.min(focusedCell.rowIdx, visibleRecords.length - 1),
+        colIdx: Math.min(focusedCell.colIdx, orderedFields.length - 1),
+      })
+    }
+  }, [focusedCell, visibleRecords.length, orderedFields.length])
+
+  // Evaluate MoonBit formula-driven conditional formatting per record (cached)
+  const formattingByRecordId = useMemo(() => {
+    const map = new Map<string, EvaluatedRowFormatting>()
+    const enabledRules = formatRules.filter(
+      (r) => r.enabled && r.expression.trim() !== '',
+    )
+    if (enabledRules.length === 0 || !formulaEngineReady) return map
+    for (const rec of records) {
+      const evaluated = evaluateFormatRulesForRecord(
+        rec,
+        schemaFields,
+        enabledRules,
+      )
+      if (
+        evaluated.rowStyle ||
+        Object.keys(evaluated.cellStyles).length > 0
+      ) {
+        map.set(rec.id, evaluated)
+      }
+    }
+    return map
+  }, [records, schemaFields, formatRules, formulaEngineReady])
+
+  const rowVirtualizer = useVirtualizer({
+    count: flatRows.length,
+    getScrollElement: () => scrollRef.current,
+    estimateSize: (index) =>
+      flatRows[index]?.kind === 'group' ? 36 : ROW_HEIGHT,
+    overscan: 12,
+  })
+
+  const scrollToVisualRow = useCallback(
+    (targetRowIdx: number) => {
+      const flatIdx = flatRows.findIndex(
+        (item) => item.kind === 'record' && item.rowIndex === targetRowIdx,
+      )
+      if (flatIdx >= 0) {
+        rowVirtualizer.scrollToIndex(flatIdx, { align: 'auto' })
+      }
+    },
+    [flatRows, rowVirtualizer],
+  )
+
+  const moveFocus = useCallback(
+    (nextRow: number, nextCol: number) => {
+      if (visibleRecords.length === 0 || orderedFields.length === 0) return
+      const r = Math.max(0, Math.min(visibleRecords.length - 1, nextRow))
+      const c = Math.max(0, Math.min(orderedFields.length - 1, nextCol))
+      setFocusedCell({ rowIdx: r, colIdx: c })
+      scrollToVisualRow(r)
+    },
+    [visibleRecords.length, orderedFields.length, scrollToVisualRow],
+  )
+
+  const handleEditNavigate = useCallback(
+    (rowIdx: number, colIdx: number, dir: CellEditCommitDirection) => {
+      setIsCellEditing(false)
+      if (dir === 'down') {
+        moveFocus(rowIdx + 1, colIdx)
+      } else if (dir === 'next') {
+        if (colIdx + 1 < orderedFields.length) {
+          moveFocus(rowIdx, colIdx + 1)
+        } else if (rowIdx + 1 < visibleRecords.length) {
+          moveFocus(rowIdx + 1, 0)
+        }
+      } else if (dir === 'prev') {
+        if (colIdx - 1 >= 0) {
+          moveFocus(rowIdx, colIdx - 1)
+        } else if (rowIdx - 1 >= 0) {
+          moveFocus(rowIdx - 1, orderedFields.length - 1)
+        }
+      }
+      window.requestAnimationFrame(() => {
+        gridContainerRef.current?.focus({ preventScroll: true })
+      })
+    },
+    [moveFocus, orderedFields.length, visibleRecords.length],
+  )
+
+  const triggerCellEdit = useCallback(
+    (rowIdx: number, colIdx: number, initialChar: string | null = null) => {
+      const field = orderedFields[colIdx]
+      if (!field || !isInlineEditableType(field.type)) return
+      setEditSignal((prev) => ({
+        rowIdx,
+        colIdx,
+        seq: (prev?.seq ?? 0) + 1,
+        initialChar,
+      }))
+    },
+    [orderedFields],
+  )
+
+  // Grid-level keyboard navigation (Arrows, Tab, Shift+Tab, Enter, Escape, type-to-edit)
+  const handleGridKeyDown = useCallback(
+    (e: React.KeyboardEvent<HTMLDivElement>) => {
+      if (!focusedCell || isCellEditing) return
+      const active = document.activeElement
+      if (
+        active &&
+        (active.tagName === 'INPUT' ||
+          active.tagName === 'TEXTAREA' ||
+          (active as HTMLElement).isContentEditable)
+      ) {
+        return
+      }
+
+      const { rowIdx, colIdx } = focusedCell
+      switch (e.key) {
+        case 'ArrowUp':
+          e.preventDefault()
+          moveFocus(rowIdx - 1, colIdx)
+          return
+        case 'ArrowDown':
+          e.preventDefault()
+          moveFocus(rowIdx + 1, colIdx)
+          return
+        case 'ArrowLeft':
+          e.preventDefault()
+          moveFocus(rowIdx, colIdx - 1)
+          return
+        case 'ArrowRight':
+          e.preventDefault()
+          moveFocus(rowIdx, colIdx + 1)
+          return
+        case 'Tab': {
+          e.preventDefault()
+          if (e.shiftKey) {
+            if (colIdx > 0) moveFocus(rowIdx, colIdx - 1)
+            else if (rowIdx > 0) moveFocus(rowIdx - 1, orderedFields.length - 1)
+          } else {
+            if (colIdx + 1 < orderedFields.length) moveFocus(rowIdx, colIdx + 1)
+            else if (rowIdx + 1 < visibleRecords.length) moveFocus(rowIdx + 1, 0)
+          }
+          return
+        }
+        case 'Enter': {
+          e.preventDefault()
+          const field = orderedFields[colIdx]
+          if (field && isInlineEditableType(field.type)) {
+            triggerCellEdit(rowIdx, colIdx, null)
+          } else if (field?.type === 'checkbox') {
+            const rec = visibleRecords[rowIdx]
+            if (rec) onCellCommit(rec.id, field.id, !Boolean(rec.cells[field.id]))
+          } else {
+            moveFocus(rowIdx + 1, colIdx)
+          }
+          return
+        }
+        case 'Escape':
+          e.preventDefault()
+          setFocusedCell(null)
+          return
+        default: {
+          // Printable character starts editing text/number/url cell
+          if (
+            e.key.length === 1 &&
+            !e.ctrlKey &&
+            !e.metaKey &&
+            !e.altKey
+          ) {
+            const field = orderedFields[colIdx]
+            if (
+              field &&
+              (field.type === 'text' ||
+                field.type === 'number' ||
+                field.type === 'url')
+            ) {
+              e.preventDefault()
+              triggerCellEdit(rowIdx, colIdx, e.key)
+            }
+          }
+        }
+      }
+    },
+    [
+      focusedCell,
+      isCellEditing,
+      moveFocus,
+      orderedFields,
+      visibleRecords,
+      triggerCellEdit,
+      onCellCommit,
+    ],
+  )
+
+  // Global Excel / Feishu / Google Sheets TSV multi-row paste handler
+  const handleGridPaste = useCallback(
+    (e: React.ClipboardEvent<HTMLDivElement>) => {
+      if (!focusedCell || !onPasteGrid) return
+      const active = document.activeElement
+      if (
+        active &&
+        (active.tagName === 'INPUT' ||
+          active.tagName === 'TEXTAREA' ||
+          (active as HTMLElement).isContentEditable)
+      ) {
+        return
+      }
+      const rawText = e.clipboardData?.getData('text/plain')
+      if (!rawText) return
+      const matrix = parseTsvClipboard(rawText)
+      if (matrix.length === 0) return
+
+      e.preventDefault()
+
+      // Editable visible columns starting from focusedCell.colIdx (skipping formula columns)
+      const targetCols: Field[] = []
+      for (let c = focusedCell.colIdx; c < orderedFields.length; c++) {
+        const f = orderedFields[c]
+        if (f.type === 'formula') continue
+        targetCols.push(f)
+      }
+      if (targetCols.length === 0) return
+
+      const updates: GridPastePayload['updates'] = []
+      const creates: GridPastePayload['creates'] = []
+      let maxColsApplied = 0
+
+      for (let r = 0; r < matrix.length; r++) {
+        const pastedRow = matrix[r]
+        const cells: Record<string, CellValue> = {}
+        let colsInRow = 0
+
+        for (
+          let c = 0;
+          c < pastedRow.length && c < targetCols.length;
+          c++
+        ) {
+          const field = targetCols[c]
+          if (field.type === 'member' || field.type === 'task') continue
+          cells[field.id] = coerceImportedCell(
+            pastedRow[c],
+            field.type,
+            field.config,
+          )
+          colsInRow += 1
+        }
+
+        if (colsInRow === 0) continue
+        if (colsInRow > maxColsApplied) maxColsApplied = colsInRow
+
+        const targetRowIdx = focusedCell.rowIdx + r
+        if (targetRowIdx < visibleRecords.length) {
+          updates.push({
+            recordId: visibleRecords[targetRowIdx].id,
+            cells,
+          })
+        } else {
+          creates.push({ cells })
+        }
+      }
+
+      const appliedRows = updates.length + creates.length
+      if (appliedRows > 0 && maxColsApplied > 0) {
+        void onPasteGrid({
+          updates,
+          creates,
+          rowCount: appliedRows,
+          colCount: maxColsApplied,
+        })
+      }
+    },
+    [focusedCell, onPasteGrid, orderedFields, visibleRecords],
+  )
+
   const columns = useMemo<ColumnDef<TableRecord>[]>(() => {
-    return orderedFields.map((field, idx) => ({
+    return orderedFields.map((field, colIdx) => ({
       id: field.id,
       header: () => field.name,
       size: resizingWidth[field.id] ?? field.width ?? 150,
-      cell: ({ row }) => (
-        <CellRenderer
-          field={field}
-          record={row.original}
-          onCommit={(fid, val) => onCellCommit(row.original.id, fid, val)}
-          mode="grid"
-          autoFocus={idx === 0 && row.original.id === autoFocusRecordId}
-          onAutoFocusConsumed={onAutoFocusConsumed}
-        />
-      ),
+      cell: ({ row }) => {
+        const rowIdx = visualRowIdxById.get(row.original.id) ?? -1
+        const signalMatches =
+          editSignal &&
+          editSignal.rowIdx === rowIdx &&
+          editSignal.colIdx === colIdx
+        return (
+          <CellRenderer
+            field={field}
+            record={row.original}
+            onCommit={(fid, val) => onCellCommit(row.original.id, fid, val)}
+            mode="grid"
+            autoFocus={colIdx === 0 && row.original.id === autoFocusRecordId}
+            onAutoFocusConsumed={onAutoFocusConsumed}
+            externalEditTrigger={signalMatches ? editSignal.seq : undefined}
+            externalInitialChar={
+              signalMatches ? editSignal.initialChar : null
+            }
+            onEditingChange={setIsCellEditing}
+            onEditNavigate={(dir) => handleEditNavigate(rowIdx, colIdx, dir)}
+          />
+        )
+      },
     }))
   }, [
     orderedFields,
@@ -222,6 +585,9 @@ export function TableGridView({
     onCellCommit,
     autoFocusRecordId,
     onAutoFocusConsumed,
+    visualRowIdxById,
+    editSignal,
+    handleEditNavigate,
   ])
 
   const table = useReactTable({
@@ -235,14 +601,6 @@ export function TableGridView({
   const rowById = new Map(
     table.getRowModel().rows.map((r) => [r.original.id, r]),
   )
-
-  const rowVirtualizer = useVirtualizer({
-    count: flatRows.length,
-    getScrollElement: () => scrollRef.current,
-    estimateSize: (index) =>
-      flatRows[index]?.kind === 'group' ? 36 : ROW_HEIGHT,
-    overscan: 12,
-  })
 
   function startResize(e: React.MouseEvent, field: Field) {
     e.preventDefault()
@@ -312,7 +670,13 @@ export function TableGridView({
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {/* Desktop Virtualized Spreadsheet Grid (>= 768px) */}
-      <div className="hidden min-h-0 flex-1 flex-col overflow-hidden bg-[var(--block)] md:flex">
+      <div
+        ref={gridContainerRef}
+        tabIndex={-1}
+        onKeyDown={handleGridKeyDown}
+        onPaste={handleGridPaste}
+        className="hidden min-h-0 flex-1 flex-col overflow-hidden bg-[var(--block)] outline-none md:flex"
+      >
         <div ref={scrollRef} className="relative flex-1 overflow-auto">
           <div style={{ minWidth: totalTableWidth }}>
             {/* Sticky Header */}
@@ -543,8 +907,14 @@ export function TableGridView({
                 }
 
                 const rec = item.record
+                const rowIdx = item.rowIndex
                 const rowModel = rowById.get(rec.id)
                 const isSelected = selectedIds.has(rec.id)
+                const rowFormatting = formattingByRecordId.get(rec.id)
+                const rowTintBg =
+                  !isSelected && rowFormatting?.rowStyle
+                    ? getFormatRulePalette(rowFormatting.rowStyle).bg
+                    : undefined
 
                 return (
                   <div
@@ -556,17 +926,23 @@ export function TableGridView({
                       width: '100%',
                       height: vRow.size,
                       transform: `translateY(${vRow.start}px)`,
+                      backgroundColor: rowTintBg,
                     }}
                     className={`group flex items-stretch border-b border-[var(--separator)] transition-colors ${
                       isSelected
                         ? 'bg-[var(--primary-soft)]/50'
-                        : 'bg-[var(--block)] tb-hover-block'
+                        : rowTintBg
+                          ? ''
+                          : 'bg-[var(--block)] tb-hover-block'
                     }`}
                   >
                     {/* Checkbox + row expand (frozen left 0) */}
                     <div
                       className="sticky left-0 z-10 flex shrink-0 items-center justify-center border-r border-[var(--separator)] bg-inherit"
-                      style={{ width: SELECT_COL_WIDTH }}
+                      style={{
+                        width: SELECT_COL_WIDTH,
+                        backgroundColor: rowTintBg,
+                      }}
                     >
                       <button
                         type="button"
@@ -586,22 +962,51 @@ export function TableGridView({
                     </div>
 
                     {rowModel
-                      ? rowModel.getVisibleCells().map((cell, idx) => {
-                          const field = orderedFields[idx]
+                      ? rowModel.getVisibleCells().map((cell, colIdx) => {
+                          const field = orderedFields[colIdx]
                           const width =
                             resizingWidth[field.id] ?? field.width ?? 150
-                          const isFrozen = idx === 0
+                          const isFrozen = colIdx === 0
+                          const isFocused =
+                            focusedCell?.rowIdx === rowIdx &&
+                            focusedCell?.colIdx === colIdx
+                          const cellStyle = rowFormatting?.cellStyles[field.id]
+                          const cellBg = cellStyle
+                            ? getFormatRulePalette(cellStyle).bg
+                            : rowTintBg
                           return (
                             <div
                               key={cell.id}
+                              onClick={() => {
+                                const alreadyFocused =
+                                  focusedCell?.rowIdx === rowIdx &&
+                                  focusedCell?.colIdx === colIdx
+                                setFocusedCell({ rowIdx, colIdx })
+                                if (
+                                  alreadyFocused &&
+                                  !isCellEditing &&
+                                  isInlineEditableType(field.type)
+                                ) {
+                                  triggerCellEdit(rowIdx, colIdx, null)
+                                } else {
+                                  gridContainerRef.current?.focus({
+                                    preventScroll: true,
+                                  })
+                                }
+                              }}
                               className={`flex shrink-0 items-center overflow-hidden border-r border-[var(--separator)] px-2.5 ${
                                 isFrozen
                                   ? 'sticky z-10 bg-inherit shadow-[2px_0_6px_-2px_rgba(0,0,0,0.06)]'
+                                  : ''
+                              } ${
+                                isFocused
+                                  ? 'z-10 ring-2 ring-inset ring-[var(--brand)]'
                                   : ''
                               }`}
                               style={{
                                 width,
                                 left: isFrozen ? SELECT_COL_WIDTH : undefined,
+                                backgroundColor: cellBg,
                               }}
                             >
                               <div className="min-w-0 flex-1">
@@ -721,7 +1126,10 @@ export function TableGridView({
                 )
               })}
 
-              <div style={{ width: ACTION_COL_WIDTH + 44 }} className="shrink-0" />
+              <div
+                style={{ width: ACTION_COL_WIDTH + 44 }}
+                className="shrink-0"
+              />
             </div>
           </div>
         </div>
@@ -742,19 +1150,29 @@ export function TableGridView({
             memberField && Array.isArray(rec.cells[memberField.id])
               ? (rec.cells[memberField.id] as MemberRef[])
               : []
+          const imageField = orderedFields.find((f) => f.type === 'image')
+          const images = imageField
+            ? normalizeImageRefs(rec.cells[imageField.id])
+            : []
           const metricFields = orderedFields
             .filter(
               (f) =>
                 f.id !== primaryField?.id &&
                 f.id !== statusField?.id &&
-                f.id !== memberField?.id,
+                f.id !== memberField?.id &&
+                f.id !== imageField?.id,
             )
             .slice(0, 4)
+          const rowFmt = formattingByRecordId.get(rec.id)
+          const cardBg = rowFmt?.rowStyle
+            ? getFormatRulePalette(rowFmt.rowStyle).bg
+            : undefined
 
           return (
             <div
               key={rec.id}
               onClick={() => onOpenRecord(rec)}
+              style={{ backgroundColor: cardBg }}
               className="space-y-2.5 rounded-2xl bg-[var(--block)] p-3.5 active:bg-[var(--block-hover)]"
             >
               <div className="flex items-start justify-between gap-2">
@@ -769,6 +1187,38 @@ export function TableGridView({
                   />
                 )}
               </div>
+
+              {images.length > 0 && (
+                <div
+                  className="flex items-center gap-1.5 overflow-x-auto tb-no-scrollbar"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  {images.slice(0, 4).map((img, idx) => (
+                    <button
+                      key={`${img.url}-${idx}`}
+                      type="button"
+                      onClick={() =>
+                        void previewDooTaskImages(
+                          images.map((i) => i.url),
+                          idx,
+                        )
+                      }
+                      className="h-11 w-11 shrink-0 overflow-hidden rounded-lg border border-[var(--separator)] bg-[var(--fill-subtle)]"
+                    >
+                      <img
+                        src={img.url}
+                        alt={img.name || ''}
+                        className="h-full w-full object-cover"
+                      />
+                    </button>
+                  ))}
+                  {images.length > 4 && (
+                    <span className="flex h-11 min-w-11 shrink-0 items-center justify-center rounded-lg bg-[var(--fill)] px-2 text-xs font-medium text-[var(--text-2)]">
+                      +{images.length - 4}
+                    </span>
+                  )}
+                </div>
+              )}
 
               {metricFields.length > 0 && (
                 <div className="grid grid-cols-2 gap-2 rounded-xl bg-[var(--fill-subtle)] p-2.5">

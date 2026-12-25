@@ -13,7 +13,7 @@ pub fn extract_formula_expression(config : Json) -> String {
 
 ///|
 /// Build option id -> label lookup map for a `select` or `multi_select` field.
-fn build_option_labels(config : Json) -> Map[String, String] {
+pub fn build_option_labels(config : Json) -> Map[String, String] {
   let labels : Map[String, String] = Map([])
   match config {
     Object(m) =>
@@ -150,6 +150,30 @@ fn cell_to_formula_value(field : FieldDef, raw : Json?) -> @formula.Value {
               }
             _ => @formula.Empty
           }
+        "image" => {
+          let normalized = normalize_image_cell(val)
+          match normalized {
+            Array(items) => {
+              let urls : Array[String] = []
+              for item in items {
+                match item {
+                  Object(m) =>
+                    match m.get("url") {
+                      Some(String(u)) if u != "" => urls.push(u)
+                      _ => ()
+                    }
+                  _ => ()
+                }
+              }
+              if urls.is_empty() {
+                @formula.Empty
+              } else {
+                @formula.Str(urls.join(", "))
+              }
+            }
+            _ => @formula.Empty
+          }
+        }
         _ =>
           // text, url, date, etc.
           match val {

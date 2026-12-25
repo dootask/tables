@@ -127,3 +127,93 @@ Note on `cells` for specific types:
 ### DooTask Collaboration Helpers
 - `GET /api/dootask/dialogs` → Proxies user's DooTask dialogs via `dootask/tools/server` (`get_dialog_list()`) for "Share Summary to Group" picker.
 - `POST /api/tables/:id/share-dialog` → Body `{ "dialog_id": number, "title"?: string, "summary": string }` → Sends summary message to DooTask dialog via `send_text_message(dialog_id, text)` (`/api/dialog/msg/sendtext`).
+
+
+---
+
+## v0.2.0 Additions (AI Bidirectional + Image Field + Conditional Formatting + Multi-View + Public Read-Only Share)
+
+### 1. New FieldType: `"image"` (11 field types total)
+- `FieldType`: `"text" | "number" | "select" | "multi_select" | "date" | "checkbox" | "member" | "url" | "task" | "formula" | "image"`
+- Cell value for `"image"`: `Array<{ "url": string, "path"?: string, "name"?: string }>` (normalized on write; accepts string URL, string[], or object[]).
+- Frontend uses `@dootask/tools` `selectImage()` to pick/upload images inside host (with URL fallback in standalone mode) and `previewImage(urls, index)` to preview.
+
+### 2. AI-Friendly Writes (Backward-Compatible)
+On `POST /api/tables/:tableId/records`, `POST /api/tables/:tableId/records/batch`, and `PATCH /api/records/:id`:
+- Each key in `cells` is matched first against `field.id`; if not found, matched against `field.name` (exact match, then case-insensitive trim fallback).
+- For `select` fields: if value matches an option `label`, automatically normalize to that option's `id`.
+- For `multi_select` fields: if string elements match option `label`s, automatically normalize to option `id`s.
+
+### 3. AI Query & Aggregation Endpoint (`POST /api/tables/:id/query`)
+Auth required. Designed for DooTask AI Assistant (`doo app call`) to filter, sort, paginate, and aggregate without pulling entire tables into context.
+- Request body:
+  ```json
+  {
+    "keyword": "optional search keyword",
+    "filters": [
+      { "field": "品类 or fld_id", "operator": "eq|neq|contains|not_contains|gt|gte|lt|lte|is_empty|is_not_empty", "value": "硬件设备" }
+    ],
+    "sort": { "field": "含税总价 or fld_id", "direction": "asc|desc" },
+    "group_by": "optional field name or field id",
+    "aggregations": [
+      { "field": "含税总价 or fld_id", "op": "sum|avg|min|max|count|empty" }
+    ],
+    "limit": 50,
+    "offset": 0,
+    "include_records": true
+  }
+  ```
+- Response:
+  ```json
+  {
+    "ok": true,
+    "data": {
+      "table": { "id": "tbl_xxx", "name": "采购申请明细" },
+      "total": 6,
+      "matched": 3,
+      "aggregations": { "含税总价.sum": 99072.26 },
+      "groups": [
+        { "key": "硬件设备", "count": 3, "aggregations": { "含税总价.sum": 99072.26 } }
+      ],
+      "records": [
+        {
+          "id": "rec_xxx",
+          "version": 1,
+          "values": { "采购项目": "MacBook Pro 14\" M4 研发工作站", "品类": "硬件设备", "含税总价": 64405.71 }
+        }
+      ]
+    }
+  }
+  ```
+
+### 4. Conditional Formatting (`format_rules`) & Multi-View (`views`)
+- `tables` table adds idempotent column `format_rules_json TEXT NOT NULL DEFAULT '[]'` (via `PRAGMA table_info` migration).
+- `GET /api/tables/:id` returns `format_rules: FormatRule[]` alongside `views: ViewConfig[]`.
+- `PATCH /api/tables/:id` accepts `{ "name"?, "views"?, "format_rules"? }` and broadcasts SSE `schema.updated`.
+- `FormatRule` schema:
+  ```json
+  {
+    "id": "rule_xxx",
+    "name": "高额预算预警",
+    "expression": "{含税总价} > 20000",
+    "target_field_id": null,
+    "style": "amber",
+    "enabled": true
+  }
+  ```
+  (`style`: `"amber" | "red" | "green" | "blue" | "purple"`; `target_field_id: null` highlights entire row, non-null highlights specific cell).
+- `ViewConfig` adds `"hidden_field_ids"?: string[]` (array of hidden field IDs for per-view column visibility). Multiple custom Grid/Kanban views can be created, renamed, duplicated, and deleted.
+
+### 5. Public Read-Only Share Page (`/apps/tables/s/:token`)
+- DB table `table_shares` (idempotent `CREATE TABLE IF NOT EXISTS`): `id`, `table_id UNIQUE`, `token UNIQUE`, `enabled`, `password_hash`, `expires_at`, `view_id`, `allow_export`, `created_by`, `created_at`, `updated_at`.
+- Authenticated management endpoints:
+  - `GET /api/tables/:id/share` → `{ "ok": true, "data": ShareConfig }` (`{ enabled, token, has_password, expires_at, view_id, allow_export, share_path }`)
+  - `PUT /api/tables/:id/share` → Body `{ enabled, password?, clear_password?, expires_at?, view_id?, allow_export? }` → returns updated `ShareConfig`.
+  - `POST /api/tables/:id/share/rotate` → regenerates `token`, returns updated `ShareConfig`.
+- Unauthenticated public endpoint:
+  - `GET /api/public/tables/:token` (optional header `X-Share-Password` or query `?password=`)
+    - Not found / disabled → HTTP 404 `{ "ok": false, "error": { "code": "SHARE_NOT_FOUND", "message": "..." } }`
+    - Expired (`expires_at` non-empty and `< now`) → HTTP 410 `{ "ok": false, "error": { "code": "SHARE_EXPIRED", "message": "..." } }`
+    - Password required & missing/wrong → HTTP 403 `{ "ok": false, "error": { "code": "PASSWORD_REQUIRED" | "INVALID_PASSWORD", "message": "...", "table_name": "..." } }`
+    - Success → HTTP 200 `{ "ok": true, "data": { "table": { "id", "name" }, "fields": [...], "records": [...], "views": [...], "format_rules": [...], "share": { "view_id", "allow_export", "expires_at" } } }` (applies view filters/sorts if `view_id` set, or returns full views so frontend renders the configured read-only view; strips internal user emails).
+- Health version bumped to `"0.2.0"`.

@@ -6,7 +6,10 @@ import type {
   Field,
   FieldConfig,
   FieldType,
+  FormatRule,
   PingData,
+  PublicTablePayload,
+  ShareConfig,
   TableDetail,
   TableRecord,
   TableSummary,
@@ -21,18 +24,21 @@ export class ApiError extends Error {
   code: string
   status: number
   conflictRecord?: TableRecord
+  tableName?: string
 
   constructor(
     message: string,
     code = 'API_ERROR',
     status = 500,
     conflictRecord?: TableRecord,
+    tableName?: string,
   ) {
     super(message)
     this.name = 'ApiError'
     this.code = code
     this.status = status
     this.conflictRecord = conflictRecord
+    this.tableName = tableName
   }
 }
 
@@ -77,6 +83,7 @@ async function request<T>(
       err?.code || 'API_ERROR',
       res.status,
       err?.record,
+      err?.table_name,
     )
   }
 
@@ -154,7 +161,7 @@ export function fetchTableDetail(tableId: string): Promise<TableDetail> {
 
 export function updateTableApi(
   tableId: string,
-  body: { name?: string; views?: ViewConfig[] },
+  body: { name?: string; views?: ViewConfig[]; format_rules?: FormatRule[] },
 ): Promise<{ id: string; name: string }> {
   return request<{ id: string; name: string }>(
     `/tables/${encodeURIComponent(tableId)}`,
@@ -294,6 +301,77 @@ export function shareTableToDialogApi(
     `/tables/${encodeURIComponent(tableId)}/share-dialog`,
     { method: 'POST', body },
   )
+}
+
+// Public Read-Only Share Management (Auth required)
+export function fetchTableShareApi(tableId: string): Promise<ShareConfig> {
+  return request<ShareConfig>(`/tables/${encodeURIComponent(tableId)}/share`)
+}
+
+export function updateTableShareApi(
+  tableId: string,
+  body: {
+    enabled: boolean
+    password?: string
+    clear_password?: boolean
+    expires_at?: string
+    view_id?: string | null
+    allow_export?: boolean
+  },
+): Promise<ShareConfig> {
+  return request<ShareConfig>(`/tables/${encodeURIComponent(tableId)}/share`, {
+    method: 'PUT',
+    body,
+  })
+}
+
+export function rotateTableShareApi(tableId: string): Promise<ShareConfig> {
+  return request<ShareConfig>(
+    `/tables/${encodeURIComponent(tableId)}/share/rotate`,
+    { method: 'POST' },
+  )
+}
+
+// Unauthenticated Public Table Fetch (never triggers host handshake)
+export async function fetchPublicTableApi(
+  token: string,
+  password?: string,
+): Promise<PublicTablePayload> {
+  const headers: Record<string, string> = {
+    Accept: 'application/json',
+  }
+  if (password) {
+    headers['X-Share-Password'] = password
+  }
+  const res = await fetch(
+    `${BASE_PATH}/public/tables/${encodeURIComponent(token)}`,
+    {
+      method: 'GET',
+      headers,
+    },
+  )
+  let payload: ApiEnvelope<PublicTablePayload> | null = null
+  try {
+    payload = (await res.json()) as ApiEnvelope<PublicTablePayload>
+  } catch {
+    if (!res.ok) {
+      throw new ApiError(`HTTP ${res.status}`, 'HTTP_ERROR', res.status)
+    }
+    throw new ApiError('Invalid server response', 'PARSE_ERROR', res.status)
+  }
+
+  if (!res.ok || !payload.ok) {
+    const err = payload.error
+    throw new ApiError(
+      err?.message || `Request failed (${res.status})`,
+      err?.code || 'API_ERROR',
+      res.status,
+      err?.record,
+      err?.table_name,
+    )
+  }
+
+  return payload.data as PublicTablePayload
 }
 
 // Real-time SSE connection with automatic reconnect

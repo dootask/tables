@@ -470,7 +470,9 @@ async test "full HTTP loopback: auth, CRUD, formulas, exports, DooTask proxy, SS
     let (h_resp, h_body) = @http.get("\{base}/api/health")
     assert_eq(h_resp.code, 200)
     let h_json = @json.parse(h_body.text())
-    assert_eq(json_get_str(json_get_obj(h_json, "data"), "engine"), "moonbit-native")
+    let h_data = json_get_obj(h_json, "data")
+    assert_eq(json_get_str(h_data, "engine"), "moonbit-native")
+    assert_eq(json_get_str(h_data, "version"), "0.2.0")
 
     // B. Auth required -> 401 when missing or invalid
     let (u_resp, _) = @http.get("\{base}/api/ping")
@@ -487,6 +489,7 @@ async test "full HTTP loopback: auth, CRUD, formulas, exports, DooTask proxy, SS
     let (p_resp, p_body) = @http.get("\{base}/api/ping", headers=hdr)
     assert_eq(p_resp.code, 200)
     let p_data = json_get_obj(@json.parse(p_body.text()), "data")
+    assert_eq(json_get_str(p_data, "version"), "0.2.0")
     assert_eq(json_get_num(p_data, "formula_functions"), 50.0)
     let p_user = match p_data.get("user") {
       Some(Object(u)) => u
@@ -775,5 +778,610 @@ async test "full HTTP loopback: auth, CRUD, formulas, exports, DooTask proxy, SS
       "",
     )
     assert_eq(dw_resp.code, 200)
+  })
+}
+
+///|
+test "SHA-256 test vectors, share password hashing, and image cell normalization" {
+  // Standard FIPS 180-4 SHA-256 vectors
+  assert_eq(
+    @tables_server.sha256_hex(""),
+    "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  )
+  assert_eq(
+    @tables_server.sha256_hex("abc"),
+    "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+  )
+  assert_eq(
+    @tables_server.sha256_hex(
+      "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq",
+    ),
+    "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1",
+  )
+
+  // Salted password hash & constant-time verify
+  let h1 = @tables_server.hash_share_password("p@ssw0rd!")
+  assert_true(h1.has_prefix("sha256$"))
+  assert_true(@tables_server.verify_share_password(h1, "p@ssw0rd!"))
+  assert_false(@tables_server.verify_share_password(h1, "wrong"))
+  assert_false(@tables_server.verify_share_password("invalid", "p@ssw0rd!"))
+
+  // Image cell normalization: single string, string[], object[], empty/null
+  assert_true(@tables_server.is_valid_field_type("image"))
+  let norm1 = @tables_server.normalize_image_cell(
+    Json::string("https://cdn.example.com/a.png"),
+  )
+  assert_eq(norm1.stringify(), "[{\"url\":\"https://cdn.example.com/a.png\"}]")
+
+  let norm2 = @tables_server.normalize_image_cell(
+    Json::array([
+      Json::string("https://cdn.example.com/1.png"),
+      Json::string("  "),
+      @json.parse("{\"url\":\"https://cdn.example.com/2.png\",\"path\":\"/u/2.png\",\"name\":\"two.png\"}"),
+    ]),
+  )
+  match norm2 {
+    Array(arr) => {
+      assert_eq(arr.length(), 2)
+      match arr[1] {
+        Object(m) => {
+          assert_eq(json_get_str(m, "url"), "https://cdn.example.com/2.png")
+          assert_eq(json_get_str(m, "path"), "/u/2.png")
+          assert_eq(json_get_str(m, "name"), "two.png")
+        }
+        _ => abort("expected image object")
+      }
+    }
+    _ => abort("expected image array")
+  }
+  assert_eq(@tables_server.normalize_image_cell(Json::null()).stringify(), "[]")
+}
+
+///|
+async test "idempotent 0.1.0 -> 0.2.0 SQLite migration preserves existing data" {
+  let tmp = @fs.tmpdir(prefix="tables_mig_")
+  defer @fs.rmdir(tmp, recursive=true, allow_missing=true)
+  let db_path = "\{tmp}/legacy_010.db"
+
+  // Create a genuine 0.1.0 schema database WITHOUT format_rules_json or table_shares
+  let raw_conn = @sqlite3.Connection::open(db_path)
+  let legacy_sql =
+    #|CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+    #|CREATE TABLE workbooks (id TEXT PRIMARY KEY, name TEXT NOT NULL, icon TEXT NOT NULL DEFAULT 'table', description TEXT NOT NULL DEFAULT '', created_by INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+    #|CREATE TABLE tables (id TEXT PRIMARY KEY, workbook_id TEXT NOT NULL, name TEXT NOT NULL, views_json TEXT NOT NULL DEFAULT '[]', sort_order INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+    #|CREATE TABLE fields (id TEXT PRIMARY KEY, table_id TEXT NOT NULL, name TEXT NOT NULL, type TEXT NOT NULL, config_json TEXT NOT NULL DEFAULT '{}', width INTEGER NOT NULL DEFAULT 150, sort_order INTEGER NOT NULL DEFAULT 0, is_primary INTEGER NOT NULL DEFAULT 0);
+    #|CREATE TABLE records (id TEXT PRIMARY KEY, table_id TEXT NOT NULL, cells_json TEXT NOT NULL DEFAULT '{}', linked_task_id INTEGER NOT NULL DEFAULT 0, version INTEGER NOT NULL DEFAULT 1, sort_order INTEGER NOT NULL DEFAULT 0, created_by INTEGER NOT NULL DEFAULT 0, updated_by INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+    #|INSERT INTO meta VALUES ('schema_version', '1');
+    #|INSERT INTO workbooks VALUES ('wb_old', '历史工作簿', 'table', '0.1.0 数据', 1, '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z');
+    #|INSERT INTO tables VALUES ('tbl_old', 'wb_old', '历史数据表', '[]', 0, '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z');
+    #|INSERT INTO fields VALUES ('fld_old', 'tbl_old', '名称', 'text', '{}', 180, 0, 1);
+    #|INSERT INTO records VALUES ('rec_old', 'tbl_old', '{"fld_old":"保留记录"}', 0, 3, 0, 1, 1, '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z');
+  let mut rem : StringView = legacy_sql[:]
+  while true {
+    match raw_conn.prepare_next(rem) {
+      None => break
+      Some((stmt, rest)) => {
+        while stmt.step() {
+          ()
+        }
+        stmt.finalize()
+        rem = rest
+      }
+    }
+  }
+  raw_conn.close()
+
+  // First open migrates 0.1.0 -> 0.2.0 safely
+  let store1 = @tables_server.Store::open(db_path)
+  let tbl1 = store1.get_table("tbl_old").unwrap()
+  assert_eq(tbl1.name, "历史数据表")
+  assert_eq(tbl1.format_rules.stringify(), "[]")
+  let fields1 = store1.list_fields("tbl_old")
+  let recs1 = store1.list_records("tbl_old", fields1)
+  assert_eq(recs1.length(), 1)
+  assert_eq(recs1[0].id, "rec_old")
+  assert_eq(recs1[0].version, 3)
+  assert_eq(json_get_str(recs1[0].cells, "fld_old"), "保留记录")
+  // Can now persist format_rules and table_shares on migrated table
+  let _ = store1.update_table(
+    "tbl_old",
+    format_rules=@json.parse(
+      "[{\"id\":\"r1\",\"name\":\"规则\",\"expression\":\"TRUE\",\"target_field_id\":null,\"style\":\"amber\",\"enabled\":true}]",
+    ),
+  )
+  let sh = store1.upsert_share("tbl_old", enabled=true, user_id=1)
+  assert_true(sh.enabled)
+  store1.close()
+
+  // Second open is completely idempotent and preserves migrated data
+  let store2 = @tables_server.Store::open(db_path)
+  defer store2.close()
+  let tbl2 = store2.get_table("tbl_old").unwrap()
+  match tbl2.format_rules {
+    Array(rules) => assert_eq(rules.length(), 1)
+    _ => abort("expected persisted format_rules")
+  }
+  assert_true(store2.get_share_by_table("tbl_old") is Some(_))
+}
+
+///|
+async test "v0.2.0 seeded templates have valid format_rules and multi-views with hidden_field_ids" {
+  let tmp = @fs.tmpdir(prefix="tables_v02_tpl_")
+  defer @fs.rmdir(tmp, recursive=true, allow_missing=true)
+  let store = @tables_server.Store::open("\{tmp}/tpl.db")
+  defer store.close()
+
+  @tables_server.seed_initial_workbooks(store, false)
+  let wbs = store.list_workbooks()
+  assert_eq(wbs.length(), 2)
+
+  // Procurement: 3 saved views + 2 format_rules including {含税总价} > 20000 -> amber
+  let proc_tbl = store.get_table(wbs[0].tables[0].id).unwrap()
+  let proc_fields = store.list_fields(proc_tbl.id)
+  let proc_field_names = proc_fields.map(f => f.name)
+  match proc_tbl.views {
+    Array(vs) => {
+      assert_eq(vs.length(), 3)
+      for v in vs {
+        match v {
+          Object(vm) => assert_true(vm.get("hidden_field_ids") is Some(Array(_)))
+          _ => abort("expected view object")
+        }
+      }
+    }
+    _ => abort("expected views array")
+  }
+  match proc_tbl.format_rules {
+    Array(rules) => {
+      assert_true(rules.length() >= 1)
+      let mut found_budget = false
+      for r in rules {
+        match r {
+          Object(rm) => {
+            let expr = json_get_str(rm, "expression")
+            let val = @formula.validate_formula(expr, proc_field_names)
+            assert_true(val.valid)
+            if expr.contains("含税总价") && json_get_str(rm, "style") == "amber" {
+              found_budget = true
+            }
+          }
+          _ => abort("expected rule object")
+        }
+      }
+      assert_true(found_budget)
+    }
+    _ => abort("expected format_rules array")
+  }
+
+  // Inventory: 3 saved views + format_rules including {当前库存} < {安全库存} -> red
+  let inv_tbl = store.get_table(wbs[1].tables[0].id).unwrap()
+  let inv_fields = store.list_fields(inv_tbl.id)
+  let inv_field_names = inv_fields.map(f => f.name)
+  match inv_tbl.views {
+    Array(vs) => assert_eq(vs.length(), 3)
+    _ => abort("expected inventory views array")
+  }
+  match inv_tbl.format_rules {
+    Array(rules) => {
+      let mut found_low = false
+      for r in rules {
+        match r {
+          Object(rm) => {
+            let expr = json_get_str(rm, "expression")
+            let val = @formula.validate_formula(expr, inv_field_names)
+            assert_true(val.valid)
+            if expr.contains("当前库存") &&
+              expr.contains("安全库存") &&
+              json_get_str(rm, "style") == "red" {
+              found_low = true
+            }
+          }
+          _ => abort("expected rule object")
+        }
+      }
+      assert_true(found_low)
+    }
+    _ => abort("expected inventory format_rules array")
+  }
+}
+
+///|
+async test "v0.2.0 HTTP e2e: image field, AI field-name writes, query/aggregation, format_rules, and public share lifecycle" {
+  let tmp = @fs.tmpdir(prefix="tables_v02_http_")
+  defer @fs.rmdir(tmp, recursive=true, allow_missing=true)
+
+  @async.with_task_group(group => {
+    let app = @tables_server.AppState::init({
+      db_path: "\{tmp}/tables.db",
+      static_dir: tmp,
+      dootask_server: "http://127.0.0.1:9",
+      admin_user_ids: [1],
+      skip_seed: false,
+      dev_bypass_auth: true,
+    })
+    let srv = @http.Server(@socket.Addr::parse("127.0.0.1:0"))
+    let base = "http://127.0.0.1:\{srv.addr.port()}"
+    group.spawn_bg(no_wait=true, () => {
+      defer app.close()
+      defer srv.close()
+      app.serve(srv)
+    })
+
+    let jhdr = json_bearer_headers("dev_bypass")
+    let hdr = bearer_headers("dev_bypass")
+
+    // Locate seeded procurement table
+    let (_, w_body) = @http.get("\{base}/api/workbooks", headers=hdr)
+    let wbs = json_get_arr(@json.parse(w_body.text()), "data")
+    let proc_tid = match wbs[0] {
+      Object(wm) =>
+        match wm.get("tables") {
+          Some(Array(ts)) =>
+            match ts[0] {
+              Object(tm) => json_get_str(tm, "id")
+              _ => abort("missing table")
+            }
+          _ => abort("missing tables")
+        }
+      _ => abort("missing workbook")
+    }
+
+    // 1. Add image field, multi_select field, member field, and formula referencing image field
+    let (img_f_resp, img_f_body) = @http.post(
+      "\{base}/api/tables/\{proc_tid}/fields",
+      "{\"name\":\"凭证图片\",\"type\":\"image\"}",
+      headers=jhdr,
+    )
+    assert_eq(img_f_resp.code, 201)
+    let img_fid = json_get_str(
+      json_get_obj(@json.parse(img_f_body.text()), "data"),
+      "id",
+    )
+
+    let (img_fml_resp, img_fml_body) = @http.post(
+      "\{base}/api/tables/\{proc_tid}/fields",
+      "{\"name\":\"图片状态\",\"type\":\"formula\",\"config\":{\"expression\":\"IF(EMPTY({凭证图片}), \\\"无图\\\", {凭证图片})\",\"format\":\"text\"}}",
+      headers=jhdr,
+    )
+    assert_eq(img_fml_resp.code, 201)
+    let img_fml_fid = json_get_str(
+      json_get_obj(@json.parse(img_fml_body.text()), "data"),
+      "id",
+    )
+
+    let (ms_resp, ms_body) = @http.post(
+      "\{base}/api/tables/\{proc_tid}/fields",
+      "{\"name\":\"Tags\",\"type\":\"multi_select\",\"config\":{\"options\":[{\"id\":\"t_urg\",\"label\":\"加急\",\"color\":\"red\"},{\"id\":\"t_cap\",\"label\":\"固定资产\",\"color\":\"blue\"}]}}",
+      headers=jhdr,
+    )
+    assert_eq(ms_resp.code, 201)
+    let ms_fid = json_get_str(
+      json_get_obj(@json.parse(ms_body.text()), "data"),
+      "id",
+    )
+
+    let (mem_resp, _) = @http.post(
+      "\{base}/api/tables/\{proc_tid}/fields",
+      "{\"name\":\"负责人\",\"type\":\"member\"}",
+      headers=jhdr,
+    )
+    assert_eq(mem_resp.code, 201)
+
+    // 2. AI-friendly record creation using field names (exact + CI trimmed), select labels, multi_select labels, and image string
+    let ai_rec_payload =
+      #|{"cells":{"采购项目":"AI 算力卡采购","供应商":"英伟达渠道","品类":"硬件设备","单价":25000,"数量":2,"折扣":0.1,"审批状态":"待审批","  tags  ":["加急","固定资产"],"凭证图片":"https://cdn.example.com/gpu.png","负责人":[{"userid":7,"nickname":"李四","userimg":"/u/7.png","email":"secret@corp.com"}]}}
+    let (cr_resp, cr_body) = @http.post(
+      "\{base}/api/tables/\{proc_tid}/records",
+      ai_rec_payload,
+      headers=jhdr,
+    )
+    assert_eq(cr_resp.code, 201)
+    let rec_data = json_get_obj(@json.parse(cr_body.text()), "data")
+    let ai_rec_id = json_get_str(rec_data, "id")
+    let rec_cells = match rec_data.get("cells") {
+      Some(Object(c)) => c
+      _ => abort("missing cells")
+    }
+    // Verify multi_select labels mapped to IDs
+    match rec_cells.get(ms_fid) {
+      Some(Array(arr)) => {
+        assert_eq(arr.length(), 2)
+        assert_eq(arr[0], Json::string("t_urg"))
+        assert_eq(arr[1], Json::string("t_cap"))
+      }
+      _ => abort("expected mapped multi_select ids")
+    }
+    // Verify image URL string normalized to Array<{url}>
+    match rec_cells.get(img_fid) {
+      Some(Array(arr)) => {
+        assert_eq(arr.length(), 1)
+        match arr[0] {
+          Object(im) =>
+            assert_eq(json_get_str(im, "url"), "https://cdn.example.com/gpu.png")
+          _ => abort("expected image object")
+        }
+      }
+      _ => abort("expected normalized image array")
+    }
+    // Verify formula over image field evaluated cleanly
+    let rec_computed = match rec_data.get("computed") {
+      Some(Object(c)) => c
+      _ => abort("missing computed")
+    }
+    match rec_computed.get(img_fml_fid) {
+      Some(Object(v)) =>
+        assert_eq(json_get_str(v, "value"), "https://cdn.example.com/gpu.png")
+      _ => abort("missing image formula computed value")
+    }
+
+    // 3. AI-friendly PATCH using field name + select label + image array of strings
+    let (pr_resp, pr_body) = @http.request(
+      "\{base}/api/records/\{ai_rec_id}",
+      @http.Patch,
+      jhdr,
+      "{\"cells\":{\"审批状态\":\"已批准\",\"凭证图片\":[\"https://cdn.example.com/a.png\",\"https://cdn.example.com/b.png\"]}}",
+    )
+    assert_eq(pr_resp.code, 200)
+    let pr_cells = match json_get_obj(@json.parse(pr_body.text()), "data").get("cells") {
+      Some(Object(c)) => c
+      _ => abort("missing patched cells")
+    }
+    match pr_cells.get(img_fid) {
+      Some(Array(arr)) => assert_eq(arr.length(), 2)
+      _ => abort("expected 2 normalized images")
+    }
+
+    // 4. AI-friendly batch create using field names & select labels
+    let (br_resp, br_body) = @http.post(
+      "\{base}/api/tables/\{proc_tid}/records/batch",
+      "{\"rows\":[{\"cells\":{\"采购项目\":\"批量服务器\",\"品类\":\"硬件设备\",\"单价\":10000,\"数量\":1,\"折扣\":0,\"审批状态\":\"待审批\"}}]}",
+      headers=jhdr,
+    )
+    assert_eq(br_resp.code, 201)
+    assert_eq(
+      json_get_num(json_get_obj(@json.parse(br_body.text()), "data"), "created"),
+      1.0,
+    )
+
+    // 5. POST /api/tables/:id/query — filter on select label + computed formula column, sort desc, group_by, aggregations
+    let query_body =
+      #|{"filters":[{"field":"品类","operator":"eq","value":"硬件设备"},{"field":"含税总价","operator":"gt","value":20000}],"sort":{"field":"含税总价","direction":"desc"},"group_by":"审批状态","aggregations":[{"field":"含税总价","op":"sum"},{"field":"含税总价","op":"avg"},{"field":"含税总价","op":"min"},{"field":"含税总价","op":"max"},{"field":"采购项目","op":"count"},{"field":"关联任务","op":"empty"}],"limit":10,"offset":0,"include_records":true}
+    let (q_resp, q_body) = @http.post(
+      "\{base}/api/tables/\{proc_tid}/query",
+      query_body,
+      headers=jhdr,
+    )
+    assert_eq(q_resp.code, 200)
+    let q_data = json_get_obj(@json.parse(q_body.text()), "data")
+    assert_eq(json_get_num(q_data, "total"), 8.0)
+    // Matched hardware items with 含税总价 > 20000: MacBook (64405.71) + AI 算力卡 (25000*2*0.9*1.13 = 50850.0)
+    assert_eq(json_get_num(q_data, "matched"), 2.0)
+    let q_aggs = match q_data.get("aggregations") {
+      Some(Object(a)) => a
+      _ => abort("missing aggregations")
+    }
+    assert_eq(json_get_num(q_aggs, "含税总价.sum"), 115255.71)
+    assert_eq(json_get_num(q_aggs, "含税总价.max"), 64405.71)
+    assert_eq(json_get_num(q_aggs, "含税总价.min"), 50850.0)
+    assert_eq(json_get_num(q_aggs, "采购项目.count"), 2.0)
+    assert_eq(json_get_num(q_aggs, "关联任务.empty"), 2.0)
+
+    let q_groups = match q_data.get("groups") {
+      Some(Array(g)) => g
+      _ => abort("missing groups")
+    }
+    assert_eq(q_groups.length(), 2)
+
+    let q_recs = match q_data.get("records") {
+      Some(Array(rs)) => rs
+      _ => abort("missing query records")
+    }
+    assert_eq(q_recs.length(), 2)
+    // Sorted desc: first is MacBook (64405.71), second is AI 算力卡 (50850)
+    let r0_vals = match q_recs[0] {
+      Object(rm) =>
+        match rm.get("values") {
+          Some(Object(v)) => v
+          _ => abort("missing values")
+        }
+      _ => abort("expected record obj")
+    }
+    assert_eq(json_get_str(r0_vals, "品类"), "硬件设备")
+    assert_eq(json_get_num(r0_vals, "含税总价"), 64405.71)
+    assert_eq(json_get_str(r0_vals, "预算状态"), "需总监审批")
+
+    // Query with include_records: false and keyword search
+    let (q2_resp, q2_body) = @http.post(
+      "\{base}/api/tables/\{proc_tid}/query",
+      "{\"keyword\":\"需总监审批\",\"include_records\":false,\"aggregations\":[{\"field\":\"含税总价\",\"op\":\"sum\"}]}",
+      headers=jhdr,
+    )
+    assert_eq(q2_resp.code, 200)
+    let q2_data = json_get_obj(@json.parse(q2_body.text()), "data")
+    assert_true(json_get_num(q2_data, "matched") >= 3.0)
+    match q2_data.get("records") {
+      Some(Array(rs)) => assert_eq(rs.length(), 0)
+      _ => abort("expected empty records when include_records=false")
+    }
+
+    // 6. format_rules persistence via PATCH /api/tables/:id + GET /api/tables/:id
+    let (pf_resp, _) = @http.request(
+      "\{base}/api/tables/\{proc_tid}",
+      @http.Patch,
+      jhdr,
+      "{\"format_rules\":[{\"id\":\"r_custom\",\"name\":\"自定义预警\",\"expression\":\"{含税总价} > 50000\",\"target_field_id\":null,\"style\":\"purple\",\"enabled\":true}]}",
+    )
+    assert_eq(pf_resp.code, 200)
+    let (gt_resp, gt_body) = @http.get("\{base}/api/tables/\{proc_tid}", headers=hdr)
+    assert_eq(gt_resp.code, 200)
+    let gt_data = json_get_obj(@json.parse(gt_body.text()), "data")
+    match gt_data.get("format_rules") {
+      Some(Array(rules)) => {
+        assert_eq(rules.length(), 1)
+        match rules[0] {
+          Object(rm) => assert_eq(json_get_str(rm, "id"), "r_custom")
+          _ => abort("expected rule object")
+        }
+      }
+      _ => abort("expected format_rules on GET /api/tables/:id")
+    }
+
+    // 7. Full Public Share Lifecycle
+    // 7a. Initial GET share -> disabled
+    let (sh0_resp, sh0_body) = @http.get(
+      "\{base}/api/tables/\{proc_tid}/share",
+      headers=hdr,
+    )
+    assert_eq(sh0_resp.code, 200)
+    assert_eq(
+      json_get_bool(json_get_obj(@json.parse(sh0_body.text()), "data"), "enabled"),
+      false,
+    )
+
+    // 7b. Enable with password & view_id
+    let (sh1_resp, sh1_body) = @http.request(
+      "\{base}/api/tables/\{proc_tid}/share",
+      @http.Put,
+      jhdr,
+      "{\"enabled\":true,\"password\":\"topsecret\",\"view_id\":\"view_grid\",\"allow_export\":true}",
+    )
+    assert_eq(sh1_resp.code, 200)
+    let sh1 = json_get_obj(@json.parse(sh1_body.text()), "data")
+    assert_eq(json_get_bool(sh1, "enabled"), true)
+    assert_eq(json_get_bool(sh1, "has_password"), true)
+    let tok1 = json_get_str(sh1, "token")
+    assert_eq(json_get_str(sh1, "share_path"), "/apps/tables/s/\{tok1}")
+
+    // 7c. Missing password -> 403 PASSWORD_REQUIRED with table_name
+    let (pub_no_pw, pub_no_pw_body) = @http.get("\{base}/api/public/tables/\{tok1}")
+    assert_eq(pub_no_pw.code, 403)
+    let no_pw_err = json_get_obj(@json.parse(pub_no_pw_body.text()), "error")
+    assert_eq(json_get_str(no_pw_err, "code"), "PASSWORD_REQUIRED")
+    assert_eq(json_get_str(no_pw_err, "table_name"), "采购申请明细")
+
+    // 7d. Wrong password -> 403 INVALID_PASSWORD with table_name
+    let (pub_bad_pw, pub_bad_pw_body) = @http.get(
+      "\{base}/api/public/tables/\{tok1}?password=wrong",
+    )
+    assert_eq(pub_bad_pw.code, 403)
+    let bad_pw_err = json_get_obj(@json.parse(pub_bad_pw_body.text()), "error")
+    assert_eq(json_get_str(bad_pw_err, "code"), "INVALID_PASSWORD")
+    assert_eq(json_get_str(bad_pw_err, "table_name"), "采购申请明细")
+
+    // 7e. Valid password via X-Share-Password -> 200 + stripped member emails + computed formulas + format_rules
+    let pw_hdr : Map[@http.CaseInsensitiveString, String] = Map([])
+    pw_hdr[@http.CaseInsensitiveString("X-Share-Password")] = "topsecret"
+    let (pub_ok, pub_ok_body) = @http.get(
+      "\{base}/api/public/tables/\{tok1}",
+      headers=pw_hdr,
+    )
+    assert_eq(pub_ok.code, 200)
+    let pub_text = pub_ok_body.text()
+    assert_false(pub_text.contains("secret@corp.com"))
+    assert_true(pub_text.contains("李四"))
+    let pub_data = json_get_obj(@json.parse(pub_text), "data")
+    match pub_data.get("table") {
+      Some(Object(tm)) => assert_eq(json_get_str(tm, "name"), "采购申请明细")
+      _ => abort("missing public table meta")
+    }
+    match pub_data.get("format_rules") {
+      Some(Array(rs)) => assert_eq(rs.length(), 1)
+      _ => abort("missing public format_rules")
+    }
+    match pub_data.get("share") {
+      Some(Object(sm)) => {
+        assert_eq(json_get_str(sm, "view_id"), "view_grid")
+        assert_eq(json_get_bool(sm, "allow_export"), true)
+      }
+      _ => abort("missing public share meta")
+    }
+
+    // 7f. Valid password via query param ?password= + view_pending filter applied
+    let (sh_view_resp, _) = @http.request(
+      "\{base}/api/tables/\{proc_tid}/share",
+      @http.Put,
+      jhdr,
+      "{\"view_id\":\"view_pending\"}",
+    )
+    assert_eq(sh_view_resp.code, 200)
+    let (pub_q, pub_q_body) = @http.get(
+      "\{base}/api/public/tables/\{tok1}?password=topsecret",
+    )
+    assert_eq(pub_q.code, 200)
+    let pub_q_recs = match json_get_obj(@json.parse(pub_q_body.text()), "data").get("records") {
+      Some(Array(rs)) => rs
+      _ => abort("missing public filtered records")
+    }
+    // Pending records: 2 seeded + 1 batch = 3 (total is 8)
+    assert_eq(pub_q_recs.length(), 3)
+
+    // 7g. Rotate token -> old token 404, new token works
+    let (rot_resp, rot_body) = @http.post(
+      "\{base}/api/tables/\{proc_tid}/share/rotate",
+      "{}",
+      headers=jhdr,
+    )
+    assert_eq(rot_resp.code, 200)
+    let tok2 = json_get_str(
+      json_get_obj(@json.parse(rot_body.text()), "data"),
+      "token",
+    )
+    assert_true(tok2 != tok1)
+    let (old_tok_resp, old_tok_body) = @http.get(
+      "\{base}/api/public/tables/\{tok1}?password=topsecret",
+    )
+    assert_eq(old_tok_resp.code, 404)
+    assert_eq(
+      json_get_str(json_get_obj(@json.parse(old_tok_body.text()), "error"), "code"),
+      "SHARE_NOT_FOUND",
+    )
+    let (new_tok_resp, _) = @http.get(
+      "\{base}/api/public/tables/\{tok2}?password=topsecret",
+    )
+    assert_eq(new_tok_resp.code, 200)
+
+    // 7h. Clear password + set past expires_at -> 410 SHARE_EXPIRED
+    let (exp_resp, exp_body) = @http.request(
+      "\{base}/api/tables/\{proc_tid}/share",
+      @http.Put,
+      jhdr,
+      "{\"clear_password\":true,\"expires_at\":\"2020-01-01T00:00:00Z\"}",
+    )
+    assert_eq(exp_resp.code, 200)
+    assert_eq(
+      json_get_bool(json_get_obj(@json.parse(exp_body.text()), "data"), "has_password"),
+      false,
+    )
+    let (pub_exp, pub_exp_body) = @http.get("\{base}/api/public/tables/\{tok2}")
+    assert_eq(pub_exp.code, 410)
+    assert_eq(
+      json_get_str(json_get_obj(@json.parse(pub_exp_body.text()), "error"), "code"),
+      "SHARE_EXPIRED",
+    )
+
+    // 7i. Clear expires_at -> 200 without password, then disable -> 404 SHARE_NOT_FOUND
+    let (unexp_resp, _) = @http.request(
+      "\{base}/api/tables/\{proc_tid}/share",
+      @http.Put,
+      jhdr,
+      "{\"expires_at\":null}",
+    )
+    assert_eq(unexp_resp.code, 200)
+    let (pub_open, _) = @http.get("\{base}/api/public/tables/\{tok2}")
+    assert_eq(pub_open.code, 200)
+
+    let (dis_resp, _) = @http.request(
+      "\{base}/api/tables/\{proc_tid}/share",
+      @http.Put,
+      jhdr,
+      "{\"enabled\":false}",
+    )
+    assert_eq(dis_resp.code, 200)
+    let (pub_dis, pub_dis_body) = @http.get("\{base}/api/public/tables/\{tok2}")
+    assert_eq(pub_dis.code, 404)
+    assert_eq(
+      json_get_str(json_get_obj(@json.parse(pub_dis_body.text()), "error"), "code"),
+      "SHARE_NOT_FOUND",
+    )
   })
 }

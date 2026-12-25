@@ -207,6 +207,22 @@ export function coerceImportedCell(
         .split(/[,，、;；]/)
         .map((s) => s.trim())
         .filter(Boolean)
+        .map((token) => {
+          const opt = config?.options?.find(
+            (o) =>
+              o.label === token ||
+              o.id === token ||
+              o.label.toLowerCase() === token.toLowerCase(),
+          )
+          return opt ? opt.id : token
+        })
+    }
+    case 'image': {
+      const urls = String(raw)
+        .split(/[\n,，]+/)
+        .map((s) => s.trim())
+        .filter((s) => /^https?:\/\//i.test(s) || s.startsWith('/'))
+      return urls.map((url) => ({ url }))
     }
     default:
       return String(raw).trim()
@@ -223,16 +239,11 @@ function uint8ToBase64(bytes: Uint8Array): string {
   return btoa(binary)
 }
 
-/**
- * Generate a real `.xlsx` workbook via SheetJS with evaluated formula values
- * and auto-calculated column widths, upload to `POST /api/exports` for a 60s
- * short-link relay, and trigger host `download()` (or standalone fallback).
- */
-export async function exportTableToXlsx(
+function buildXlsxBytes(
   tableName: string,
   fields: Field[],
   records: TableRecord[],
-): Promise<void> {
+): { bytes: Uint8Array; filename: string; mime: string } {
   const headers = fields.map((f) => f.name)
   const aoa: Array<Array<string | number | boolean>> = [headers]
 
@@ -281,28 +292,65 @@ export async function exportTableToXlsx(
     type: 'array',
   }) as ArrayBuffer
 
-  const u8 = new Uint8Array(xlsxBytes)
-  const safeFile = `${tableName.replace(/[\\/:*?"<>|\s]+/g, '_') || 'tables'}-${new Date().toISOString().slice(0, 10)}.xlsx`
+  const bytes = new Uint8Array(xlsxBytes)
+  const filename = `${tableName.replace(/[\\/:*?"<>|\s]+/g, '_') || 'tables'}-${new Date().toISOString().slice(0, 10)}.xlsx`
   const mime =
     'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+  return { bytes, filename, mime }
+}
+
+function triggerLocalDownload(
+  bytes: Uint8Array,
+  filename: string,
+  mime: string,
+): void {
+  const copy = new Uint8Array(bytes.byteLength)
+  copy.set(bytes)
+  const blob = new Blob([copy], { type: mime })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = filename
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  window.setTimeout(() => URL.revokeObjectURL(url), 5000)
+}
+
+/**
+ * Direct client-side `.xlsx` download via SheetJS (used on unauthenticated
+ * public share pages when `allow_export` is enabled).
+ */
+export function exportTableToXlsxDirect(
+  tableName: string,
+  fields: Field[],
+  records: TableRecord[],
+): void {
+  const { bytes, filename, mime } = buildXlsxBytes(tableName, fields, records)
+  triggerLocalDownload(bytes, filename, mime)
+}
+
+/**
+ * Generate a real `.xlsx` workbook via SheetJS with evaluated formula values
+ * and auto-calculated column widths, upload to `POST /api/exports` for a 60s
+ * short-link relay, and trigger host `download()` (or standalone fallback).
+ */
+export async function exportTableToXlsx(
+  tableName: string,
+  fields: Field[],
+  records: TableRecord[],
+): Promise<void> {
+  const { bytes, filename, mime } = buildXlsxBytes(tableName, fields, records)
 
   try {
     const relay = await uploadExportApi({
-      filename: safeFile,
-      content_base64: uint8ToBase64(u8),
+      filename,
+      content_base64: uint8ToBase64(bytes),
       mime,
     })
-    await downloadDooTaskFile(relay.download_path, safeFile)
+    await downloadDooTaskFile(relay.download_path, filename)
   } catch {
     // Fallback to local Blob download if backend relay unavailable in standalone dev
-    const blob = new Blob([u8], { type: mime })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = safeFile
-    document.body.appendChild(a)
-    a.click()
-    a.remove()
-    window.setTimeout(() => URL.revokeObjectURL(url), 5000)
+    triggerLocalDownload(bytes, filename, mime)
   }
 }

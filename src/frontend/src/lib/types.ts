@@ -9,6 +9,7 @@ export type FieldType =
   | 'url'
   | 'task'
   | 'formula'
+  | 'image'
 
 export type OptionColor =
   | 'amber'
@@ -59,6 +60,12 @@ export interface TaskRef {
   project_id?: number
 }
 
+export interface ImageRef {
+  url: string
+  path?: string
+  name?: string
+}
+
 export type CellValue =
   | string
   | number
@@ -67,6 +74,7 @@ export type CellValue =
   | string[]
   | MemberRef[]
   | TaskRef
+  | ImageRef[]
 
 export interface ComputedCellSuccess {
   ok: true
@@ -142,6 +150,17 @@ export interface SortRule {
 
 export type SummaryAggType = 'none' | 'sum' | 'avg' | 'count' | 'empty'
 
+export type FormatRuleStyle = 'amber' | 'red' | 'green' | 'blue' | 'purple'
+
+export interface FormatRule {
+  id: string
+  name: string
+  expression: string
+  target_field_id: string | null
+  style: FormatRuleStyle
+  enabled: boolean
+}
+
 export interface ViewConfig {
   id: string
   type: 'grid' | 'kanban'
@@ -151,6 +170,7 @@ export interface ViewConfig {
   filters?: FilterCondition[]
   sorts?: SortRule[]
   summary?: Record<string, SummaryAggType>
+  hidden_field_ids?: string[]
 }
 
 export interface TableDetail {
@@ -165,6 +185,33 @@ export interface TableDetail {
   fields: Field[]
   records: TableRecord[]
   views: ViewConfig[]
+  format_rules?: FormatRule[]
+}
+
+export interface ShareConfig {
+  enabled: boolean
+  token: string
+  has_password: boolean
+  expires_at: string
+  view_id: string | null
+  allow_export: boolean
+  share_path: string
+}
+
+export interface PublicTablePayload {
+  table: {
+    id: string
+    name: string
+  }
+  fields: Field[]
+  records: TableRecord[]
+  views: ViewConfig[]
+  format_rules: FormatRule[]
+  share: {
+    view_id: string | null
+    allow_export: boolean
+    expires_at: string
+  }
 }
 
 export interface TemplateInfo {
@@ -207,6 +254,7 @@ export interface ApiEnvelope<T> {
     code: string
     message: string
     record?: TableRecord
+    table_name?: string
   }
 }
 

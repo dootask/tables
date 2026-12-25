@@ -3,6 +3,7 @@ import type {
   CellValue,
   ComputedCell,
   Field,
+  ImageRef,
   MemberRef,
   TableRecord,
   TaskRef,
@@ -300,6 +301,12 @@ export function buildRowContextByFieldName(
     } else if (field.type === 'task') {
       const task = raw as TaskRef | null
       ctx[field.name] = task ? task.name : ''
+    } else if (field.type === 'image') {
+      const imgs = Array.isArray(raw) ? (raw as ImageRef[]) : []
+      ctx[field.name] = imgs
+        .map((img) => (typeof img === 'string' ? img : img?.url || ''))
+        .filter(Boolean)
+        .join(', ')
     } else {
       ctx[field.name] = raw
     }

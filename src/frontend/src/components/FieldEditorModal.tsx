@@ -6,10 +6,12 @@ import {
   Plus,
   Search,
   Sigma,
+  Sparkles,
   Trash2,
 } from 'lucide-react'
 import { AppSelect } from '@/components/ui/AppSelect'
 import { AnimatedModal } from '@/components/ui/ModalShell'
+import { openDooTaskAI } from '@/lib/dootask'
 import {
   formatNumberValue,
   getOptionColorStyle,
@@ -57,6 +59,7 @@ const ALL_FIELD_TYPES: FieldType[] = [
   'checkbox',
   'member',
   'url',
+  'image',
   'task',
   'formula',
 ]
@@ -216,6 +219,16 @@ export function FieldEditorModal({
     sampleRecord,
     t,
   ])
+
+  function handleAIFormula() {
+    const fieldList = availableRefFields.map((f) => `{${f.name}}`).join('、')
+    const targetLabel = name.trim() ? `「${name.trim()}」` : '新公式列'
+    const currentExpr = expression.trim()
+      ? `\n当前草稿公式：${expression.trim()}`
+      : ''
+    const prompt = `请帮我为多维表格的公式字段${targetLabel}编写 MoonBit 公式表达式。\n可用字段：${fieldList || '（暂无其他字段）'}${currentExpr}\n\nMoonBit 公式语法说明：\n- 用 {字段名} 引用同行的其他字段值\n- 支持四则运算与比较运算符（+ - * / == != > >= < <= && ||）\n- 支持内置函数如 IF(条件, 真值, 假值)、ROUND(值, 小数位)、ABS、MIN、MAX、SUM、CONCAT、LEN、TRIM、DATEDIF、TODAY、NOW、COALESCE 等\n\n我的计算需求是：`
+    void openDooTaskAI(prompt, false)
+  }
 
   function insertIntoFormula(snippet: string) {
     const el = exprRef.current
@@ -505,10 +518,20 @@ export function FieldEditorModal({
         {type === 'formula' && (
           <div className="space-y-3">
             <div className="space-y-1.5">
-              <label className="flex items-center gap-1.5 text-xs font-medium text-[var(--text-2)]">
-                <Sigma className="h-3.5 w-3.5 text-[var(--primary-text)]" />
-                <span>{t('formulaExpression')}</span>
-              </label>
+              <div className="flex items-center justify-between gap-2">
+                <label className="flex items-center gap-1.5 text-xs font-medium text-[var(--text-2)]">
+                  <Sigma className="h-3.5 w-3.5 text-[var(--primary-text)]" />
+                  <span>{t('formulaExpression')}</span>
+                </label>
+                <button
+                  type="button"
+                  onClick={handleAIFormula}
+                  className="inline-flex h-6 items-center gap-1 rounded-full bg-[var(--primary-soft)] px-2.5 text-[11px] font-medium text-[var(--primary-text)] transition hover:bg-[var(--primary-soft-hover)]"
+                >
+                  <Sparkles className="h-3 w-3" />
+                  <span>{t('aiWriteFormula')}</span>
+                </button>
+              </div>
               <textarea
                 ref={exprRef}
                 className="tb-textarea font-mono text-[13px]"

@@ -18,6 +18,7 @@ interface TemplatesViewProps {
   hasActiveWorkbook: boolean
   onCreateWorkbookFromTemplate: (tpl: TemplateInfo) => Promise<void>
   onCreateTableFromTemplate: (tpl: TemplateInfo) => Promise<void>
+  onAICreateTable: () => void
 }
 
 function TemplateIcon({ icon }: { icon: string }) {
@@ -46,6 +47,7 @@ export function TemplatesView({
   hasActiveWorkbook,
   onCreateWorkbookFromTemplate,
   onCreateTableFromTemplate,
+  onAICreateTable,
 }: TemplatesViewProps) {
   const { locale, t } = useLocale()
   const [busyId, setBusyId] = useState<string | null>(null)
@@ -64,13 +66,24 @@ export function TemplatesView({
 
   return (
     <div className="tb-safe-bottom flex-1 space-y-4 overflow-y-auto">
-      <div className="space-y-1">
-        <h2 className="text-base font-semibold text-[var(--text)]">
-          {t('templatesTitle')}
-        </h2>
-        <p className="text-xs text-[var(--text-3)]">
-          {t('templatesSubtitle')}
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="space-y-1">
+          <h2 className="text-base font-semibold text-[var(--text)]">
+            {t('templatesTitle')}
+          </h2>
+          <p className="text-xs text-[var(--text-3)]">
+            {t('templatesSubtitle')}
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={onAICreateTable}
+          className="inline-flex h-8 items-center gap-1.5 rounded-full bg-[var(--primary-soft)] px-3.5 text-xs font-medium text-[var(--primary-text)] transition hover:bg-[var(--primary-soft-hover)]"
+        >
+          <Sparkles className="h-3.5 w-3.5" />
+          <span>{t('aiCreateTable')}</span>
+        </button>
       </div>
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">

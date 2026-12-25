@@ -9,14 +9,19 @@ import {
 } from 'lucide-react'
 import { Toaster } from 'sonner'
 import { FieldEditorModal } from '@/components/FieldEditorModal'
+import { FormatRulesModal } from '@/components/FormatRulesModal'
 import { ImportModal } from '@/components/ImportModal'
 import { KanbanView } from '@/components/KanbanView'
 import { RecordDetailDrawer } from '@/components/RecordDetailDrawer'
 import { ShareDialogModal } from '@/components/ShareDialogModal'
 import { Sidebar } from '@/components/Sidebar'
-import { TableGridView } from '@/components/TableGridView'
+import {
+  TableGridView,
+  type GridPastePayload,
+} from '@/components/TableGridView'
 import { TemplatesView } from '@/components/TemplatesView'
 import { Toolbar } from '@/components/Toolbar'
+import { ViewTabsBar } from '@/components/ViewTabsBar'
 import { TableNameModal, WorkbookModal } from '@/components/WorkbookModal'
 import {
   ApiError,
@@ -41,6 +46,7 @@ import {
 } from '@/lib/api'
 import {
   confirmAction,
+  openDooTaskAI,
   openDooTaskAddTask,
   showToast,
   useDooTask,
@@ -62,6 +68,7 @@ import type {
   FieldConfig,
   FieldType,
   FilterCondition,
+  FormatRule,
   SortRule,
   SummaryAggType,
   TableDetail,
@@ -92,8 +99,11 @@ export function App() {
   const [loadingTable, setLoadingTable] = useState(false)
   const [sseConnected, setSseConnected] = useState(false)
   const [exporting, setExporting] = useState(false)
+  const [formulaEngineReady, setFormulaEngineReady] = useState(false)
 
-  // View state
+  // Multi-view & active view state
+  const [views, setViews] = useState<ViewConfig[]>([])
+  const [activeViewId, setActiveViewId] = useState<string | null>(null)
   const [keyword, setKeyword] = useState('')
   const [filters, setFilters] = useState<FilterCondition[]>([])
   const [sorts, setSorts] = useState<SortRule[]>([])
@@ -102,6 +112,7 @@ export function App() {
   const [summaryConfig, setSummaryConfig] = useState<
     Record<string, SummaryAggType>
   >({})
+  const [hiddenFieldIds, setHiddenFieldIds] = useState<string[]>([])
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
 
   // Modals & Drawers
@@ -129,14 +140,38 @@ export function App() {
   }>({ open: false, workbookId: null, table: null })
   const [importOpen, setImportOpen] = useState(false)
   const [shareOpen, setShareOpen] = useState(false)
+  const [formatRulesOpen, setFormatRulesOpen] = useState(false)
 
   const tableDetailRef = useRef<TableDetail | null>(null)
   tableDetailRef.current = tableDetail
+  const viewsRef = useRef<ViewConfig[]>([])
+  viewsRef.current = views
+  const activeViewIdRef = useRef<string | null>(null)
+  activeViewIdRef.current = activeViewId
+  const activeTabRef = useRef<TopTab>('grid')
+  activeTabRef.current = activeTab
 
   // Initialize MoonBit isomorphic formula engine on mount (Wasm-GC -> JS fallback)
   useEffect(() => {
-    void initFormulaEngine()
+    void initFormulaEngine().then(() => setFormulaEngineReady(true))
   }, [])
+
+  const applyViewToState = useCallback(
+    (view: ViewConfig, tableFields: Field[], switchTopTab = true) => {
+      setActiveViewId(view.id)
+      if (switchTopTab && activeTabRef.current !== 'templates') {
+        setActiveTab(view.type)
+      }
+      setFilters(view.filters ?? [])
+      setSorts(view.sorts ?? [])
+      setGroupByFieldId(view.group_by_field_id ?? null)
+      setSummaryConfig(view.summary ?? {})
+      setHiddenFieldIds(view.hidden_field_ids ?? [])
+      const firstSelect = tableFields.find((f) => f.type === 'select')
+      setKanbanFieldId(view.kanban_field_id ?? firstSelect?.id ?? null)
+    },
+    [],
+  )
 
   // Load workbooks & templates once host handshake finishes
   const refreshWorkbooks = useCallback(
@@ -192,32 +227,47 @@ export function App() {
   }, [hostStatus])
 
   // Load active table details
-  const loadTable = useCallback(async (tableId: string) => {
-    setLoadingTable(true)
-    try {
-      const detail = await fetchTableDetail(tableId)
-      setTableDetail(detail)
-      setSelectedIds(new Set())
+  const loadTable = useCallback(
+    async (tableId: string) => {
+      setLoadingTable(true)
+      try {
+        const detail = await fetchTableDetail(tableId)
+        setTableDetail(detail)
+        setSelectedIds(new Set())
 
-      // Restore persisted view settings if present
-      const gridView = detail.views?.find((v) => v.type === 'grid')
-      const kanbanView = detail.views?.find((v) => v.type === 'kanban')
-      setFilters(gridView?.filters ?? [])
-      setSorts(gridView?.sorts ?? [])
-      setGroupByFieldId(gridView?.group_by_field_id ?? null)
-      setSummaryConfig(gridView?.summary ?? {})
-      const firstSelect = detail.fields.find((f) => f.type === 'select')
-      setKanbanFieldId(kanbanView?.kanban_field_id ?? firstSelect?.id ?? null)
-    } catch (err) {
-      await showToast('error', (err as Error).message)
-    } finally {
-      setLoadingTable(false)
-    }
-  }, [])
+        const normalizedViews: ViewConfig[] =
+          detail.views && detail.views.length > 0
+            ? detail.views
+            : [
+                {
+                  id: 'view_grid',
+                  type: 'grid',
+                  name: t('viewDefaultGrid'),
+                },
+              ]
+        setViews(normalizedViews)
+
+        const preserved =
+          tableDetailRef.current?.table.id === tableId &&
+          activeViewIdRef.current
+            ? normalizedViews.find((v) => v.id === activeViewIdRef.current)
+            : null
+        const targetView = preserved ?? normalizedViews[0]
+        applyViewToState(targetView, detail.fields, !preserved)
+      } catch (err) {
+        await showToast('error', (err as Error).message)
+      } finally {
+        setLoadingTable(false)
+      }
+    },
+    [applyViewToState, t],
+  )
 
   useEffect(() => {
     if (!activeTableId) {
       setTableDetail(null)
+      setViews([])
+      setActiveViewId(null)
       return
     }
     void loadTable(activeTableId)
@@ -267,53 +317,135 @@ export function App() {
     })
   }, [activeTableId, hostStatus, loadTable])
 
-  // Persist view config debounced
+  // Persist multi-view list (debounced for live view tweaks, immediate for view CRUD)
   const persistViewTimer = useRef<number | null>(null)
-  const schedulePersistViews = useCallback(
-    (next: {
-      filters?: FilterCondition[]
-      sorts?: SortRule[]
-      groupByFieldId?: string | null
-      kanbanFieldId?: string | null
-      summaryConfig?: Record<string, SummaryAggType>
-    }) => {
+  const persistViewsImmediate = useCallback(
+    (nextViews: ViewConfig[]) => {
       if (!activeTableId) return
+      if (persistViewTimer.current) {
+        window.clearTimeout(persistViewTimer.current)
+        persistViewTimer.current = null
+      }
+      setViews(nextViews)
+      setTableDetail((prev) => (prev ? { ...prev, views: nextViews } : prev))
+      void updateTableApi(activeTableId, { views: nextViews }).catch(() => {})
+    },
+    [activeTableId],
+  )
+
+  const updateActiveViewPatch = useCallback(
+    (patch: Partial<ViewConfig>) => {
+      if (!activeTableId) return
+      const currentViews = viewsRef.current
+      const curId = activeViewIdRef.current ?? currentViews[0]?.id
+      if (!curId) return
+      const nextViews = currentViews.map((v) =>
+        v.id === curId ? { ...v, ...patch } : v,
+      )
+      setViews(nextViews)
+      setTableDetail((prev) => (prev ? { ...prev, views: nextViews } : prev))
       if (persistViewTimer.current) {
         window.clearTimeout(persistViewTimer.current)
       }
       persistViewTimer.current = window.setTimeout(() => {
-        const views: ViewConfig[] = [
-          {
-            id: 'view_grid',
-            type: 'grid',
-            name: 'Grid',
-            group_by_field_id: next.groupByFieldId ?? groupByFieldId,
-            filters: next.filters ?? filters,
-            sorts: next.sorts ?? sorts,
-            summary: next.summaryConfig ?? summaryConfig,
-          },
-          {
-            id: 'view_kanban',
-            type: 'kanban',
-            name: 'Kanban',
-            kanban_field_id: next.kanbanFieldId ?? kanbanFieldId,
-          },
-        ]
-        void updateTableApi(activeTableId, { views }).catch(() => {})
-      }, 600)
+        void updateTableApi(activeTableId, { views: nextViews }).catch(() => {})
+      }, 500)
     },
-    [
-      activeTableId,
-      filters,
-      sorts,
-      groupByFieldId,
-      kanbanFieldId,
-      summaryConfig,
-    ],
+    [activeTableId],
   )
+
+  // View manager actions
+  function handleSelectView(viewId: string) {
+    const view = views.find((v) => v.id === viewId)
+    if (!view) return
+    applyViewToState(view, tableDetail?.fields ?? [], true)
+  }
+
+  function handleCreateView(type: 'grid' | 'kanban') {
+    const sameTypeCount = views.filter((v) => v.type === type).length
+    const baseName =
+      type === 'kanban' ? t('viewDefaultKanban') : t('viewDefaultGrid')
+    const firstSelect = (tableDetail?.fields ?? []).find(
+      (f) => f.type === 'select',
+    )
+    const newView: ViewConfig = {
+      id: `view_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
+      type,
+      name: sameTypeCount > 0 ? `${baseName} ${sameTypeCount + 1}` : baseName,
+      filters: [],
+      sorts: [],
+      group_by_field_id: null,
+      kanban_field_id: type === 'kanban' ? (firstSelect?.id ?? null) : null,
+      hidden_field_ids: [],
+    }
+    const nextViews = [...views, newView]
+    persistViewsImmediate(nextViews)
+    applyViewToState(newView, tableDetail?.fields ?? [], true)
+  }
+
+  function handleRenameView(viewId: string, name: string) {
+    const nextViews = views.map((v) => (v.id === viewId ? { ...v, name } : v))
+    persistViewsImmediate(nextViews)
+  }
+
+  function handleDuplicateView(viewId: string) {
+    const src = views.find((v) => v.id === viewId)
+    if (!src) return
+    const copy: ViewConfig = {
+      ...src,
+      id: `view_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
+      name: `${src.name}${t('viewCopySuffix')}`,
+      filters: src.filters ? src.filters.map((f) => ({ ...f })) : [],
+      sorts: src.sorts ? src.sorts.map((s) => ({ ...s })) : [],
+      summary: src.summary ? { ...src.summary } : undefined,
+      hidden_field_ids: src.hidden_field_ids ? [...src.hidden_field_ids] : [],
+    }
+    const nextViews = [...views, copy]
+    persistViewsImmediate(nextViews)
+    applyViewToState(copy, tableDetail?.fields ?? [], true)
+  }
+
+  function handleDeleteView(viewId: string) {
+    if (views.length <= 1) return
+    const nextViews = views.filter((v) => v.id !== viewId)
+    persistViewsImmediate(nextViews)
+    if (activeViewId === viewId && nextViews[0]) {
+      applyViewToState(nextViews[0], tableDetail?.fields ?? [], true)
+    }
+  }
+
+  function handleTopTabSelect(tab: TopTab) {
+    if (tab === 'templates') {
+      setActiveTab('templates')
+      return
+    }
+    const currentView = views.find((v) => v.id === activeViewId)
+    if (currentView && currentView.type === tab) {
+      setActiveTab(tab)
+      return
+    }
+    const matchingView = views.find((v) => v.type === tab)
+    if (matchingView) {
+      applyViewToState(matchingView, tableDetail?.fields ?? [], true)
+      return
+    }
+    setActiveTab(tab)
+  }
 
   const fields = tableDetail?.fields ?? []
   const records = tableDetail?.records ?? []
+  const formatRules = tableDetail?.format_rules ?? []
+
+  const visibleFields = useMemo(() => {
+    if (hiddenFieldIds.length === 0) return fields
+    const hiddenSet = new Set(hiddenFieldIds)
+    return fields.filter((f) => f.is_primary || !hiddenSet.has(f.id))
+  }, [fields, hiddenFieldIds])
+
+  const activeFormatRulesCount = useMemo(
+    () => formatRules.filter((r) => r.enabled).length,
+    [formatRules],
+  )
 
   const filteredRecords = useMemo(
     () => filterAndSortRecords(records, fields, keyword, filters, sorts),
@@ -324,6 +456,37 @@ export function App() {
     () => records.find((r) => r.id === detailRecordId) ?? null,
     [records, detailRecordId],
   )
+
+  // Save conditional formatting rules
+  async function handleSaveFormatRules(nextRules: FormatRule[]) {
+    if (!activeTableId) return
+    setTableDetail((prev) =>
+      prev ? { ...prev, format_rules: nextRules } : prev,
+    )
+    try {
+      await updateTableApi(activeTableId, { format_rules: nextRules })
+      await showToast('success', t('saved'))
+    } catch (err) {
+      await showToast('error', (err as Error).message)
+      void loadTable(activeTableId)
+    }
+  }
+
+  // AI Native Bidirectional Triggers
+  function handleAIAnalyze() {
+    if (!tableDetail) return
+    const fieldNames = tableDetail.fields.map((f) => f.name).join('、')
+    const prompt = `请使用 tables 插件的 query-table 工具分析多维表格「${tableDetail.table.name}」（table_id: ${tableDetail.table.id}）。\n字段列表：${fieldNames}\n请统计核心数值列的合计/均值、识别异常高值或异常记录、列出待处理/待审批事项，并给出简明的汇总结论与建议。`
+    void openDooTaskAI(prompt, true)
+  }
+
+  function handleAICreateTable() {
+    const wbHint = activeWorkbookId
+      ? `请使用 tables 插件的 create-table 工具，在工作簿 workbook_id="${activeWorkbookId}" 中为我新建一张自定义多维表格`
+      : `请使用 tables 插件的 create-table 工具为我新建一张自定义多维表格`
+    const prompt = `${wbHint}，包含合理的字段类型（文本、数字、单选、日期、图片等）以及自动计算的 MoonBit 公式列和 3-5 条示例数据。\n\n我想创建的业务场景是：`
+    void openDooTaskAI(prompt, false)
+  }
 
   // Cell edit with instant MoonBit local formula recalculation + PATCH
   const handleCellCommit = useCallback(
@@ -401,6 +564,72 @@ export function App() {
       }
     },
     [activeTableId, loadTable, t],
+  )
+
+  // Multi-row Excel / Feishu TSV paste handler
+  const handlePasteGrid = useCallback(
+    async (payload: GridPastePayload) => {
+      const current = tableDetailRef.current
+      if (!activeTableId || !current) return
+
+      // 1. Optimistically apply updates to existing rows with local MoonBit recomputation
+      if (payload.updates.length > 0) {
+        const updateMap = new Map(
+          payload.updates.map((u) => [u.recordId, u.cells]),
+        )
+        setTableDetail((prev) => {
+          if (!prev) return prev
+          return {
+            ...prev,
+            records: prev.records.map((r) => {
+              const patch = updateMap.get(r.id)
+              if (!patch) return r
+              return recomputeRecordLocally(prev.fields, {
+                ...r,
+                cells: { ...r.cells, ...patch },
+              })
+            }),
+          }
+        })
+      }
+
+      try {
+        // Persist existing row updates
+        if (payload.updates.length > 0) {
+          const updatedRecords = await Promise.all(
+            payload.updates.map((u) => updateRecordApi(u.recordId, u.cells)),
+          )
+          const savedMap = new Map(updatedRecords.map((r) => [r.id, r]))
+          setTableDetail((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  records: prev.records.map((r) => savedMap.get(r.id) ?? r),
+                }
+              : prev,
+          )
+        }
+
+        // Batch-create overflow rows (triggers server MoonBit formula evaluation)
+        if (payload.creates.length > 0) {
+          await batchCreateRecordsApi(activeTableId, payload.creates)
+          await loadTable(activeTableId)
+          await refreshWorkbooks(activeTableId)
+        }
+
+        await showToast(
+          'success',
+          t('pastedToast', {
+            rows: payload.rowCount,
+            cols: payload.colCount,
+          }),
+        )
+      } catch (err) {
+        await showToast('error', (err as Error).message)
+        void loadTable(activeTableId)
+      }
+    },
+    [activeTableId, loadTable, refreshWorkbooks, t],
   )
 
   async function handleCreateRecord(
@@ -744,7 +973,7 @@ export function App() {
     try {
       await exportTableToXlsx(
         tableDetail.table.name,
-        tableDetail.fields,
+        visibleFields,
         filteredRecords,
       )
       await showToast('success', t('exportSuccess'))
@@ -821,7 +1050,7 @@ export function App() {
                 <button
                   key={item.id}
                   type="button"
-                  onClick={() => setActiveTab(item.id)}
+                  onClick={() => handleTopTabSelect(item.id)}
                   className={`inline-flex h-[28px] items-center justify-center gap-1.5 whitespace-nowrap rounded-[10px] px-3 text-[13px] transition-all duration-150 ${
                     active
                       ? 'bg-[var(--segment)] font-semibold text-foreground shadow-xs'
@@ -872,7 +1101,7 @@ export function App() {
               <button
                 key={item.id}
                 type="button"
-                onClick={() => setActiveTab(item.id)}
+                onClick={() => handleTopTabSelect(item.id)}
                 className={`inline-flex h-[28px] flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-[10px] px-2 text-[13px] transition-all duration-150 ${
                   active
                     ? 'bg-[var(--segment)] font-semibold text-foreground shadow-xs'
@@ -925,189 +1154,218 @@ export function App() {
               })
             }
             onDeleteTable={(tbl) => void handleDeleteTable(tbl)}
+            onAICreateTable={handleAICreateTable}
           />
 
           <main className="flex min-h-0 min-w-0 flex-1 flex-col gap-2.5 overflow-hidden md:gap-0">
-          {activeTab === 'templates' ? (
-            <TemplatesView
-              templates={templates}
-              hasActiveWorkbook={Boolean(activeWorkbookId)}
-              onCreateWorkbookFromTemplate={handleCreateWorkbookFromTemplate}
-              onCreateTableFromTemplate={handleCreateTableFromTemplate}
-            />
-          ) : loadingBoot ? (
-            <div className="flex flex-1 items-center justify-center rounded-2xl bg-[var(--block)] text-sm text-[var(--text-3)]">
-              {t('loading')}
-            </div>
-          ) : !activeTableId ? (
-            <div className="flex flex-1 flex-col items-center justify-center rounded-2xl bg-[var(--block)] p-10 text-center">
-              <div className="text-sm font-semibold text-[var(--text)]">
-                {t('emptyWorkbooks')}
-              </div>
-              <div className="mt-1 text-xs text-[var(--text-3)]">
-                {t('emptyWorkbooksHint')}
-              </div>
-              <div className="mt-4 flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() =>
-                    setWorkbookModal({ open: true, workbook: null })
-                  }
-                  className="inline-flex h-8 items-center gap-1.5 rounded-full bg-[var(--brand)] px-4 text-xs font-medium text-white tb-hover-primary"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  <span>{t('newWorkbook')}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('templates')}
-                  className="inline-flex h-8 items-center gap-1.5 rounded-full bg-[var(--fill-button)] px-4 text-xs font-medium text-[var(--text)] hover:bg-[var(--fill-button-hover)]"
-                >
-                  <Sparkles className="h-3.5 w-3.5" />
-                  <span>{t('tabTemplates')}</span>
-                </button>
-              </div>
-            </div>
-          ) : (
-            <>
-              <Toolbar
-                fields={fields}
-                keyword={keyword}
-                onKeywordChange={setKeyword}
-                filters={filters}
-                onFiltersChange={(next) => {
-                  setFilters(next)
-                  schedulePersistViews({ filters: next })
-                }}
-                groupByFieldId={groupByFieldId}
-                onGroupByChange={(fid) => {
-                  setGroupByFieldId(fid)
-                  schedulePersistViews({ groupByFieldId: fid })
-                }}
-                sorts={sorts}
-                onSortsChange={(next) => {
-                  setSorts(next)
-                  schedulePersistViews({ sorts: next })
-                }}
-                selectedCount={selectedIds.size}
-                onBatchDelete={() => void handleBatchDelete()}
-                onOpenImport={() => setImportOpen(true)}
-                onExportXlsx={() => void handleExportXlsx()}
-                exporting={exporting}
-                onOpenShare={() => setShareOpen(true)}
-                sseConnected={sseConnected}
-                totalCount={records.length}
-                filteredCount={filteredRecords.length}
-                hideGroupBy={activeTab === 'kanban'}
+            {activeTab === 'templates' ? (
+              <TemplatesView
+                templates={templates}
+                hasActiveWorkbook={Boolean(activeWorkbookId)}
+                onCreateWorkbookFromTemplate={handleCreateWorkbookFromTemplate}
+                onCreateTableFromTemplate={handleCreateTableFromTemplate}
+                onAICreateTable={handleAICreateTable}
               />
-
-              {loadingTable && !tableDetail ? (
-                <div className="flex flex-1 items-center justify-center rounded-2xl bg-[var(--block)] text-sm text-[var(--text-3)]">
-                  {t('loading')}
+            ) : loadingBoot ? (
+              <div className="flex flex-1 items-center justify-center rounded-2xl bg-[var(--block)] text-sm text-[var(--text-3)]">
+                {t('loading')}
+              </div>
+            ) : !activeTableId ? (
+              <div className="flex flex-1 flex-col items-center justify-center rounded-2xl bg-[var(--block)] p-10 text-center">
+                <div className="text-sm font-semibold text-[var(--text)]">
+                  {t('emptyWorkbooks')}
                 </div>
-              ) : activeTab === 'grid' ? (
-                <TableGridView
+                <div className="mt-1 text-xs text-[var(--text-3)]">
+                  {t('emptyWorkbooksHint')}
+                </div>
+                <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setWorkbookModal({ open: true, workbook: null })
+                    }
+                    className="inline-flex h-8 items-center gap-1.5 rounded-full bg-[var(--brand)] px-4 text-xs font-medium text-white tb-hover-primary"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>{t('newWorkbook')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('templates')}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-full bg-[var(--fill-button)] px-4 text-xs font-medium text-[var(--text)] hover:bg-[var(--fill-button-hover)]"
+                  >
+                    <Sparkles className="h-3.5 w-3.5" />
+                    <span>{t('tabTemplates')}</span>
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <>
+                <Toolbar
                   fields={fields}
-                  records={filteredRecords}
-                  selectedIds={selectedIds}
-                  onToggleSelect={(id) => {
-                    setSelectedIds((prev) => {
-                      const next = new Set(prev)
-                      if (next.has(id)) next.delete(id)
-                      else next.add(id)
-                      return next
-                    })
-                  }}
-                  onToggleSelectAll={() => {
-                    setSelectedIds((prev) => {
-                      const allIn =
-                        filteredRecords.length > 0 &&
-                        filteredRecords.every((r) => prev.has(r.id))
-                      if (allIn) return new Set()
-                      return new Set(filteredRecords.map((r) => r.id))
-                    })
-                  }}
-                  onCellCommit={(rid, fid, val) =>
-                    void handleCellCommit(rid, fid, val)
-                  }
-                  onOpenRecord={(rec) => {
-                    setCreateDrawer({ open: false })
-                    setDetailRecordId(rec.id)
-                  }}
-                  onCreateRecord={(cells) =>
-                    void handleCreateRecord(cells, { autoFocusInline: true })
-                  }
-                  autoFocusRecordId={autoFocusRecordId}
-                  onAutoFocusConsumed={() => setAutoFocusRecordId(null)}
-                  onDeleteRecord={(rec) => void handleDeleteRecord(rec)}
-                  onCreateTaskFromRecord={(rec) =>
-                    void handleCreateTaskFromRecord(rec)
-                  }
-                  onAddField={() =>
-                    setFieldModal({
-                      open: true,
-                      field: null,
-                      defaultType: 'text',
-                    })
-                  }
-                  onEditField={(f) =>
-                    setFieldModal({ open: true, field: f })
-                  }
-                  onDeleteField={(f) => void handleDeleteField(f)}
-                  onResizeField={(f, w) => void handleResizeField(f, w)}
-                  sorts={sorts}
-                  onSortField={(fid, dir) => {
-                    const next: SortRule[] = [{ field_id: fid, direction: dir }]
-                    setSorts(next)
-                    schedulePersistViews({ sorts: next })
+                  keyword={keyword}
+                  onKeywordChange={setKeyword}
+                  filters={filters}
+                  onFiltersChange={(next) => {
+                    setFilters(next)
+                    updateActiveViewPatch({ filters: next })
                   }}
                   groupByFieldId={groupByFieldId}
-                  onGroupByField={(fid) => {
+                  onGroupByChange={(fid) => {
                     setGroupByFieldId(fid)
-                    schedulePersistViews({ groupByFieldId: fid })
+                    updateActiveViewPatch({ group_by_field_id: fid })
                   }}
-                  summaryConfig={summaryConfig}
-                  onSummaryChange={(fid, agg) => {
-                    const next = { ...summaryConfig, [fid]: agg }
-                    setSummaryConfig(next)
-                    schedulePersistViews({ summaryConfig: next })
+                  sorts={sorts}
+                  onSortsChange={(next) => {
+                    setSorts(next)
+                    updateActiveViewPatch({ sorts: next })
                   }}
+                  selectedCount={selectedIds.size}
+                  onBatchDelete={() => void handleBatchDelete()}
+                  hiddenFieldIds={hiddenFieldIds}
+                  onHiddenFieldIdsChange={(next) => {
+                    setHiddenFieldIds(next)
+                    updateActiveViewPatch({ hidden_field_ids: next })
+                  }}
+                  activeFormatRulesCount={activeFormatRulesCount}
+                  onOpenFormatRules={() => setFormatRulesOpen(true)}
+                  onAIAnalyze={handleAIAnalyze}
+                  onOpenImport={() => setImportOpen(true)}
+                  onExportXlsx={() => void handleExportXlsx()}
+                  exporting={exporting}
+                  onOpenShare={() => setShareOpen(true)}
+                  sseConnected={sseConnected}
+                  totalCount={records.length}
+                  filteredCount={filteredRecords.length}
+                  hideGroupBy={activeTab === 'kanban'}
                 />
-              ) : (
-                <KanbanView
-                  fields={fields}
-                  records={filteredRecords}
-                  kanbanFieldId={kanbanFieldId}
-                  onKanbanFieldChange={(fid) => {
-                    setKanbanFieldId(fid)
-                    schedulePersistViews({ kanbanFieldId: fid })
-                  }}
-                  onMoveRecord={(rid, fid, optId) =>
-                    void handleCellCommit(rid, fid, optId)
-                  }
-                  onOpenRecord={(rec) => {
-                    setCreateDrawer({ open: false })
-                    setDetailRecordId(rec.id)
-                  }}
-                  onCreateRecord={(cells) => {
-                    setDetailRecordId(null)
-                    setCreateDrawer({ open: true, initialCells: cells })
-                  }}
-                  onCreateTaskFromRecord={(rec) =>
-                    void handleCreateTaskFromRecord(rec)
-                  }
-                  onAddSelectField={() =>
-                    setFieldModal({
-                      open: true,
-                      field: null,
-                      defaultType: 'select',
-                    })
-                  }
-                />
-              )}
-            </>
-          )}
-        </main>
+
+                {/* Multi-View Tabs Bar */}
+                {views.length > 0 && (
+                  <ViewTabsBar
+                    views={views}
+                    activeViewId={activeViewId}
+                    onSelectView={handleSelectView}
+                    onCreateView={handleCreateView}
+                    onRenameView={handleRenameView}
+                    onDuplicateView={handleDuplicateView}
+                    onDeleteView={handleDeleteView}
+                  />
+                )}
+
+                {loadingTable && !tableDetail ? (
+                  <div className="flex flex-1 items-center justify-center rounded-2xl bg-[var(--block)] text-sm text-[var(--text-3)]">
+                    {t('loading')}
+                  </div>
+                ) : activeTab === 'grid' ? (
+                  <TableGridView
+                    fields={visibleFields}
+                    allFields={fields}
+                    records={filteredRecords}
+                    formatRules={formatRules}
+                    formulaEngineReady={formulaEngineReady}
+                    selectedIds={selectedIds}
+                    onToggleSelect={(id) => {
+                      setSelectedIds((prev) => {
+                        const next = new Set(prev)
+                        if (next.has(id)) next.delete(id)
+                        else next.add(id)
+                        return next
+                      })
+                    }}
+                    onToggleSelectAll={() => {
+                      setSelectedIds((prev) => {
+                        const allIn =
+                          filteredRecords.length > 0 &&
+                          filteredRecords.every((r) => prev.has(r.id))
+                        if (allIn) return new Set()
+                        return new Set(filteredRecords.map((r) => r.id))
+                      })
+                    }}
+                    onCellCommit={(rid, fid, val) =>
+                      void handleCellCommit(rid, fid, val)
+                    }
+                    onPasteGrid={handlePasteGrid}
+                    onOpenRecord={(rec) => {
+                      setCreateDrawer({ open: false })
+                      setDetailRecordId(rec.id)
+                    }}
+                    onCreateRecord={(cells) =>
+                      void handleCreateRecord(cells, { autoFocusInline: true })
+                    }
+                    autoFocusRecordId={autoFocusRecordId}
+                    onAutoFocusConsumed={() => setAutoFocusRecordId(null)}
+                    onDeleteRecord={(rec) => void handleDeleteRecord(rec)}
+                    onCreateTaskFromRecord={(rec) =>
+                      void handleCreateTaskFromRecord(rec)
+                    }
+                    onAddField={() =>
+                      setFieldModal({
+                        open: true,
+                        field: null,
+                        defaultType: 'text',
+                      })
+                    }
+                    onEditField={(f) =>
+                      setFieldModal({ open: true, field: f })
+                    }
+                    onDeleteField={(f) => void handleDeleteField(f)}
+                    onResizeField={(f, w) => void handleResizeField(f, w)}
+                    sorts={sorts}
+                    onSortField={(fid, dir) => {
+                      const next: SortRule[] = [
+                        { field_id: fid, direction: dir },
+                      ]
+                      setSorts(next)
+                      updateActiveViewPatch({ sorts: next })
+                    }}
+                    groupByFieldId={groupByFieldId}
+                    onGroupByField={(fid) => {
+                      setGroupByFieldId(fid)
+                      updateActiveViewPatch({ group_by_field_id: fid })
+                    }}
+                    summaryConfig={summaryConfig}
+                    onSummaryChange={(fid, agg) => {
+                      const next = { ...summaryConfig, [fid]: agg }
+                      setSummaryConfig(next)
+                      updateActiveViewPatch({ summary: next })
+                    }}
+                  />
+                ) : (
+                  <KanbanView
+                    fields={visibleFields}
+                    records={filteredRecords}
+                    kanbanFieldId={kanbanFieldId}
+                    onKanbanFieldChange={(fid) => {
+                      setKanbanFieldId(fid)
+                      updateActiveViewPatch({ kanban_field_id: fid })
+                    }}
+                    onMoveRecord={(rid, fid, optId) =>
+                      void handleCellCommit(rid, fid, optId)
+                    }
+                    onOpenRecord={(rec) => {
+                      setCreateDrawer({ open: false })
+                      setDetailRecordId(rec.id)
+                    }}
+                    onCreateRecord={(cells) => {
+                      setDetailRecordId(null)
+                      setCreateDrawer({ open: true, initialCells: cells })
+                    }}
+                    onCreateTaskFromRecord={(rec) =>
+                      void handleCreateTaskFromRecord(rec)
+                    }
+                    onAddSelectField={() =>
+                      setFieldModal({
+                        open: true,
+                        field: null,
+                        defaultType: 'select',
+                      })
+                    }
+                  />
+                )}
+              </>
+            )}
+          </main>
         </div>
       </div>
 
@@ -1140,6 +1398,16 @@ export function App() {
         onSubmit={handleSubmitField}
       />
 
+      {/* Conditional Formatting Rules Modal */}
+      <FormatRulesModal
+        open={formatRulesOpen}
+        fields={fields}
+        rules={formatRules}
+        sampleRecord={records[0] ?? null}
+        onClose={() => setFormatRulesOpen(false)}
+        onSaveRules={handleSaveFormatRules}
+      />
+
       {/* Workbook Create / Edit Modal */}
       <WorkbookModal
         open={workbookModal.open}
@@ -1167,13 +1435,14 @@ export function App() {
         onImportAppend={handleImportAppend}
       />
 
-      {/* Share Summary to DooTask Group Modal */}
+      {/* Unified Share Modal (Public Read-Only Link + DooTask Group Summary) */}
       <ShareDialogModal
         open={shareOpen}
         tableId={activeTableId}
         tableName={tableDetail?.table.name ?? ''}
         fields={fields}
         records={filteredRecords}
+        views={views}
         onClose={() => setShareOpen(false)}
       />
     </div>

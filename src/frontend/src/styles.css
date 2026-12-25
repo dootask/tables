@@ -80,6 +80,13 @@
   --tag-gray-bg: rgba(100, 106, 115, 0.12);
   --tag-gray-text: #525866;
 
+  /* 条件格式单元格/整行柔和高亮底色（预混实色，避免冻结列透字） */
+  --cf-amber-bg: #fef7e6;
+  --cf-red-bg: #fef0f0;
+  --cf-green-bg: #eff9eb;
+  --cf-blue-bg: #eef5fe;
+  --cf-purple-bg: #f5f1fe;
+
   --input-border-hover: rgba(132, 197, 106, 0.72);
   --input-border-focus: #84c56a;
   --overlay-shadow:
@@ -160,6 +167,13 @@
   --tag-cyan-text: #67e8f9;
   --tag-gray-bg: rgba(255, 255, 255, 0.12);
   --tag-gray-text: #c7c7cc;
+
+  /* 条件格式暗色模式柔和高亮底色（预混实色） */
+  --cf-amber-bg: #2e2618;
+  --cf-red-bg: #2f1d1f;
+  --cf-green-bg: #1d2a1b;
+  --cf-blue-bg: #1b2534;
+  --cf-purple-bg: #261f33;
 
   --input-border-hover: rgba(132, 197, 106, 0.6);
   --input-border-focus: #5e9e48;
@@ -247,6 +261,14 @@
     background: transparent;
     color: var(--text);
     -webkit-font-smoothing: antialiased;
+  }
+  html.embed-mode,
+  html.embed-mode body,
+  html.embed-mode #root {
+    height: auto;
+    min-height: 0;
+    overflow: visible;
+    background: transparent;
   }
   button {
     cursor: pointer;

@@ -8,12 +8,40 @@ priv struct TemplateFieldSpec {
 }
 
 ///|
+priv struct TemplateFilterSpec {
+  id : String
+  field_name : String
+  operator : String
+  value : String
+}
+
+///|
+priv struct TemplateViewSpec {
+  id : String
+  name : String
+  view_type : String
+  kanban_field_name : String?
+  filters : Array[TemplateFilterSpec]
+}
+
+///|
+priv struct TemplateRuleSpec {
+  id : String
+  name : String
+  expression : String
+  target_field_name : String?
+  style : String
+}
+
+///|
 priv struct TemplateSpec {
   meta : TemplateMeta
   table_name : String
   kanban_field_name : String?
   fields : Array[TemplateFieldSpec]
   rows : Array[Map[String, Json]]
+  views : Array[TemplateViewSpec]
+  format_rules : Array[TemplateRuleSpec]
 }
 
 ///|
@@ -278,6 +306,52 @@ fn template_procurement() -> TemplateSpec {
     kanban_field_name: Some("审批状态"),
     fields,
     rows,
+    views: [
+      {
+        id: "view_grid",
+        name: "全部采购",
+        view_type: "grid",
+        kanban_field_name: None,
+        filters: [],
+      },
+      {
+        id: "view_pending",
+        name: "待审批",
+        view_type: "grid",
+        kanban_field_name: None,
+        filters: [
+          {
+            id: "flt_proc_pending",
+            field_name: "审批状态",
+            operator: "eq",
+            value: "st_pending",
+          },
+        ],
+      },
+      {
+        id: "view_kanban",
+        name: "审批看板",
+        view_type: "kanban",
+        kanban_field_name: Some("审批状态"),
+        filters: [],
+      },
+    ],
+    format_rules: [
+      {
+        id: "rule_proc_budget",
+        name: "高额预算预警",
+        expression: "{含税总价} > 20000",
+        target_field_name: None,
+        style: "amber",
+      },
+      {
+        id: "rule_proc_done",
+        name: "已验收高亮",
+        expression: "{审批状态} == \"已验收\"",
+        target_field_name: None,
+        style: "green",
+      },
+    ],
   }
 }
 
@@ -457,6 +531,52 @@ fn template_inventory() -> TemplateSpec {
     kanban_field_name: Some("仓库"),
     fields,
     rows,
+    views: [
+      {
+        id: "view_grid",
+        name: "全部库存",
+        view_type: "grid",
+        kanban_field_name: None,
+        filters: [],
+      },
+      {
+        id: "view_alert",
+        name: "库存预警",
+        view_type: "grid",
+        kanban_field_name: None,
+        filters: [
+          {
+            id: "flt_inv_alert",
+            field_name: "库存预警",
+            operator: "neq",
+            value: "库存健康",
+          },
+        ],
+      },
+      {
+        id: "view_kanban",
+        name: "分仓看板",
+        view_type: "kanban",
+        kanban_field_name: Some("仓库"),
+        filters: [],
+      },
+    ],
+    format_rules: [
+      {
+        id: "rule_inv_low",
+        name: "低于安全库存预警",
+        expression: "{当前库存} < {安全库存}",
+        target_field_name: None,
+        style: "red",
+      },
+      {
+        id: "rule_inv_healthy",
+        name: "库存健康",
+        expression: "{当前库存} >= {安全库存} * 2",
+        target_field_name: None,
+        style: "green",
+      },
+    ],
   }
 }
 
@@ -608,6 +728,52 @@ fn template_content_calendar() -> TemplateSpec {
     kanban_field_name: Some("内容状态"),
     fields,
     rows,
+    views: [
+      {
+        id: "view_grid",
+        name: "全部选题",
+        view_type: "grid",
+        kanban_field_name: None,
+        filters: [],
+      },
+      {
+        id: "view_featured",
+        name: "精选选题",
+        view_type: "grid",
+        kanban_field_name: None,
+        filters: [
+          {
+            id: "flt_cc_featured",
+            field_name: "是否精选",
+            operator: "eq",
+            value: "true",
+          },
+        ],
+      },
+      {
+        id: "view_kanban",
+        name: "状态看板",
+        view_type: "kanban",
+        kanban_field_name: Some("内容状态"),
+        filters: [],
+      },
+    ],
+    format_rules: [
+      {
+        id: "rule_cc_delay",
+        name: "排期延期预警",
+        expression: "{排期状态} == \"已延期\"",
+        target_field_name: None,
+        style: "red",
+      },
+      {
+        id: "rule_cc_hit",
+        name: "阅读超额达成",
+        expression: "{达成率} >= 1",
+        target_field_name: None,
+        style: "green",
+      },
+    ],
   }
 }
 
@@ -771,6 +937,52 @@ fn template_feature_tracker() -> TemplateSpec {
     kanban_field_name: Some("迭代状态"),
     fields,
     rows,
+    views: [
+      {
+        id: "view_grid",
+        name: "全部需求",
+        view_type: "grid",
+        kanban_field_name: None,
+        filters: [],
+      },
+      {
+        id: "view_p0",
+        name: "P0 紧急需求",
+        view_type: "grid",
+        kanban_field_name: None,
+        filters: [
+          {
+            id: "flt_ft_p0",
+            field_name: "优先级",
+            operator: "eq",
+            value: "p0",
+          },
+        ],
+      },
+      {
+        id: "view_kanban",
+        name: "迭代看板",
+        view_type: "kanban",
+        kanban_field_name: Some("迭代状态"),
+        filters: [],
+      },
+    ],
+    format_rules: [
+      {
+        id: "rule_ft_over",
+        name: "工时严重超期",
+        expression: "{工时偏差} > 2",
+        target_field_name: None,
+        style: "red",
+      },
+      {
+        id: "rule_ft_p0",
+        name: "P0 紧急高亮",
+        expression: "{优先级} == \"P0 紧急\"",
+        target_field_name: None,
+        style: "amber",
+      },
+    ],
   }
 }
 
@@ -922,6 +1134,52 @@ fn template_event_budget() -> TemplateSpec {
     kanban_field_name: Some("付款状态"),
     fields,
     rows,
+    views: [
+      {
+        id: "view_grid",
+        name: "全部预算",
+        view_type: "grid",
+        kanban_field_name: None,
+        filters: [],
+      },
+      {
+        id: "view_unpaid",
+        name: "待结清款项",
+        view_type: "grid",
+        kanban_field_name: None,
+        filters: [
+          {
+            id: "flt_eb_unpaid",
+            field_name: "付款状态",
+            operator: "neq",
+            value: "pay_done",
+          },
+        ],
+      },
+      {
+        id: "view_kanban",
+        name: "付款看板",
+        view_type: "kanban",
+        kanban_field_name: Some("付款状态"),
+        filters: [],
+      },
+    ],
+    format_rules: [
+      {
+        id: "rule_eb_over",
+        name: "预算超支预警",
+        expression: "{实际支出} > {预算金额}",
+        target_field_name: None,
+        style: "red",
+      },
+      {
+        id: "rule_eb_near",
+        name: "接近预算上限",
+        expression: "{执行率} >= 0.85",
+        target_field_name: None,
+        style: "amber",
+      },
+    ],
   }
 }
 
@@ -957,6 +1215,7 @@ fn build_default_views(kanban_field_id : String?) -> Json {
   grid_view["id"] = Json::string("view_grid")
   grid_view["name"] = Json::string("表格视图")
   grid_view["type"] = Json::string("grid")
+  grid_view["hidden_field_ids"] = Json::array([])
   let views : Array[Json] = [Json::object(grid_view)]
   if kanban_field_id is Some(fid) {
     let kb_view : Map[String, Json] = Map([])
@@ -964,9 +1223,78 @@ fn build_default_views(kanban_field_id : String?) -> Json {
     kb_view["name"] = Json::string("看板视图")
     kb_view["type"] = Json::string("kanban")
     kb_view["kanban_field_id"] = Json::string(fid)
+    kb_view["hidden_field_ids"] = Json::array([])
     views.push(Json::object(kb_view))
   }
   Json::array(views)
+}
+
+///|
+fn build_template_views(
+  specs : Array[TemplateViewSpec],
+  name_to_id : Map[String, String],
+  fallback_kanban_fid : String?,
+) -> Json {
+  if specs.is_empty() {
+    return build_default_views(fallback_kanban_fid)
+  }
+  let views : Array[Json] = []
+  for vspec in specs {
+    let vobj : Map[String, Json] = Map([])
+    vobj["id"] = Json::string(vspec.id)
+    vobj["name"] = Json::string(vspec.name)
+    vobj["type"] = Json::string(vspec.view_type)
+    vobj["hidden_field_ids"] = Json::array([])
+    if vspec.kanban_field_name is Some(kname) {
+      if name_to_id.get(kname) is Some(fid) {
+        vobj["kanban_field_id"] = Json::string(fid)
+      }
+    }
+    if !vspec.filters.is_empty() {
+      let farr : Array[Json] = []
+      for fspec in vspec.filters {
+        if name_to_id.get(fspec.field_name) is Some(fid) {
+          let fobj : Map[String, Json] = Map([])
+          fobj["id"] = Json::string(fspec.id)
+          fobj["field_id"] = Json::string(fid)
+          fobj["operator"] = Json::string(fspec.operator)
+          fobj["value"] = Json::string(fspec.value)
+          farr.push(Json::object(fobj))
+        }
+      }
+      if !farr.is_empty() {
+        vobj["filters"] = Json::array(farr)
+      }
+    }
+    views.push(Json::object(vobj))
+  }
+  Json::array(views)
+}
+
+///|
+fn build_template_format_rules(
+  specs : Array[TemplateRuleSpec],
+  name_to_id : Map[String, String],
+) -> Json {
+  let rules : Array[Json] = []
+  for rspec in specs {
+    let robj : Map[String, Json] = Map([])
+    robj["id"] = Json::string(rspec.id)
+    robj["name"] = Json::string(rspec.name)
+    robj["expression"] = Json::string(rspec.expression)
+    match rspec.target_field_name {
+      Some(fname) =>
+        match name_to_id.get(fname) {
+          Some(fid) => robj["target_field_id"] = Json::string(fid)
+          None => robj["target_field_id"] = Json::null()
+        }
+      None => robj["target_field_id"] = Json::null()
+    }
+    robj["style"] = Json::string(rspec.style)
+    robj["enabled"] = Json::boolean(true)
+    rules.push(Json::object(robj))
+  }
+  Json::array(rules)
 }
 
 ///|
@@ -1006,8 +1334,9 @@ pub fn create_table_from_template(
     }
     created_fields.push(field)
   }
-  let views = build_default_views(kanban_fid)
-  let updated_table = store.update_table(table.id, views~)
+  let views = build_template_views(spec.views, name_to_id, kanban_fid)
+  let format_rules = build_template_format_rules(spec.format_rules, name_to_id)
+  let updated_table = store.update_table(table.id, views~, format_rules~)
   let created_records : Array[RecordItem] = []
   for row_by_name in spec.rows {
     let cells : Map[String, Json] = Map([])

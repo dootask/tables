@@ -3,6 +3,7 @@ import {
   CheckSquare,
   ChevronDownCircle,
   Hash,
+  Image as ImageIcon,
   Link2,
   ListChecks,
   Sigma,
@@ -40,6 +41,8 @@ export function FieldTypeIcon({
       return <ListChecks className={className} />
     case 'formula':
       return <Sigma className={className} />
+    case 'image':
+      return <ImageIcon className={className} />
     default:
       return <Type className={className} />
   }

@@ -12,8 +12,8 @@ import {
   connectStandaloneEscape,
 } from '@/lib/back-intercept'
 import { connectHostLayout } from '@/lib/host-layout'
-import { normalizeLocale, setAppLocale } from '@/lib/i18n'
-import type { MemberRef } from '@/lib/types'
+import { getAppLocale, normalizeLocale, setAppLocale } from '@/lib/i18n'
+import type { ImageRef, MemberRef } from '@/lib/types'
 
 export type ThemeMode = 'light' | 'dark'
 export type DooTaskStatus = 'loading' | 'ready' | 'standalone'
@@ -342,4 +342,67 @@ export async function registerBeforeClose(
   } catch {
     return () => {}
   }
+}
+
+export async function openDooTaskAI(
+  prompt: string,
+  send = false,
+): Promise<'opened' | 'unsupported'> {
+  const tools = await getHostedTools()
+  if (!tools) {
+    const msg =
+      getAppLocale() === 'en'
+        ? 'Open inside DooTask to launch AI Assistant'
+        : '请在 DooTask 客户端内打开以使用 AI 助手'
+    await showToast('info', msg)
+    return 'unsupported'
+  }
+  try {
+    await tools.openAI({ prompt, send })
+    return 'opened'
+  } catch {
+    const msg =
+      getAppLocale() === 'en'
+        ? 'AI Assistant is unavailable in this host version'
+        : '当前客户端版本暂不支持唤起 AI 助手'
+    await showToast('info', msg)
+    return 'unsupported'
+  }
+}
+
+export async function pickDooTaskImage(options?: {
+  width?: number
+  height?: number
+  crop?: boolean
+}): Promise<ImageRef | null> {
+  const tools = await getHostedTools()
+  if (!tools) return null
+  try {
+    const res = await tools.selectImage(options ?? {})
+    if (!res?.url) return null
+    return {
+      url: res.url,
+      path: res.path,
+    }
+  } catch {
+    return null
+  }
+}
+
+export async function previewDooTaskImages(
+  urls: string[],
+  index = 0,
+): Promise<void> {
+  if (urls.length === 0) return
+  const safeIndex = Math.max(0, Math.min(urls.length - 1, index))
+  const tools = await getHostedTools()
+  if (tools) {
+    try {
+      await tools.previewImage(urls, safeIndex)
+      return
+    } catch {
+      // fallback to opening image in new tab
+    }
+  }
+  window.open(urls[safeIndex], '_blank', 'noopener,noreferrer')
 }

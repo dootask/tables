@@ -32,6 +32,7 @@ fn status_reason(code : Int32) -> String {
     404 => "Not Found"
     405 => "Method Not Allowed"
     409 => "Conflict"
+    410 => "Gone"
     413 => "Payload Too Large"
     500 => "Internal Server Error"
     502 => "Bad Gateway"
@@ -137,6 +138,38 @@ fn get_opt_int(m : Map[String, Json], key : String) -> Int32? {
 }
 
 ///|
+fn get_opt_bool(m : Map[String, Json], key : String) -> Bool? {
+  match m.get(key) {
+    Some(True) => Some(true)
+    Some(False) => Some(false)
+    _ => None
+  }
+}
+
+///|
+fn get_opt_nullable_string(m : Map[String, Json], key : String) -> String? {
+  match m.get(key) {
+    Some(String(s)) => Some(s)
+    Some(Null) => Some("")
+    _ => None
+  }
+}
+
+///|
+fn is_share_expired(expires_at : String, now_iso : String) -> Bool {
+  let trimmed = expires_at.trim().to_owned()
+  if trimmed == "" {
+    return false
+  }
+  let normalized = if trimmed.length() == 10 && !trimmed.contains("T") {
+    "\{trimmed}T23:59:59Z"
+  } else {
+    trimmed
+  }
+  normalized < now_iso
+}
+
+///|
 fn get_opt_object(m : Map[String, Json], key : String) -> Map[String, Json]? {
   match m.get(key) {
     Some(Object(o)) => Some(o)
@@ -167,6 +200,7 @@ fn table_payload_json(
   obj["fields"] = Json::array(fields.map(f => f.to_json()))
   obj["records"] = Json::array(records.map(r => r.to_json()))
   obj["views"] = table.views
+  obj["format_rules"] = table.format_rules
   Json::object(obj)
 }
 
@@ -251,7 +285,12 @@ fn AppState::handle_create_table_with_import(
         }
       }
       let views = build_default_views(first_select_id)
-      let updated_table = self.store.update_table(table.id, views~)
+      let format_rules = body.get("format_rules")
+      let updated_table = self.store.update_table(
+        table.id,
+        views~,
+        format_rules?,
+      )
       if body.get("records") is Some(Array(raw_records)) &&
         !raw_records.is_empty() {
         let mapped_rows : Array[Map[String, Json]] = []
@@ -361,6 +400,124 @@ pub async fn AppState::handle_request(
     return
   }
 
+  // Public unauthenticated read-only share endpoint: GET /api/public/tables/:token
+  if segs.length() == 4 &&
+    segs[1] == "public" &&
+    segs[2] == "tables" &&
+    req.meth == @http.Get {
+    drain_body(body_reader)
+    let token = segs[3]
+    try {
+      let share = match self.store.get_share_by_token(token) {
+        Some(s) if s.enabled => s
+        _ => {
+          send_json(
+            conn,
+            404,
+            err_envelope(
+              "SHARE_NOT_FOUND",
+              "Share link not found or has been disabled",
+            ),
+          )
+          return
+        }
+      }
+      let table = match self.store.get_table(share.table_id) {
+        Some(t) => t
+        None => {
+          send_json(
+            conn,
+            404,
+            err_envelope("SHARE_NOT_FOUND", "Shared table no longer exists"),
+          )
+          return
+        }
+      }
+      let (_, now_iso) = self.store.now_utc()
+      if is_share_expired(share.expires_at, now_iso) {
+        send_json(
+          conn,
+          410,
+          err_envelope("SHARE_EXPIRED", "This share link has expired"),
+        )
+        return
+      }
+      if share.password_hash != "" {
+        let header_pw = req.headers
+          .get(@http.CaseInsensitiveString("X-Share-Password"))
+          .unwrap_or("")
+        let candidate = if header_pw != "" {
+          header_pw
+        } else {
+          query.get("password").unwrap_or("")
+        }
+        let extra : Map[String, Json] = Map([])
+        extra["table_name"] = Json::string(table.name)
+        if candidate == "" {
+          send_json(
+            conn,
+            403,
+            err_envelope(
+              "PASSWORD_REQUIRED",
+              "Password is required to access this shared table",
+              extra~,
+            ),
+          )
+          return
+        }
+        if !verify_share_password(share.password_hash, candidate) {
+          send_json(
+            conn,
+            403,
+            err_envelope(
+              "INVALID_PASSWORD",
+              "Invalid password for this shared table",
+              extra~,
+            ),
+          )
+          return
+        }
+      }
+      let fields = self.store.list_fields(table.id)
+      let all_records = self.store.list_records(table.id, fields)
+      let visible_records = apply_view_filters_and_sorts(
+        fields,
+        all_records,
+        table.views,
+        share.view_id,
+      )
+      let public_records = visible_records.map(r => {
+        sanitize_record_for_public(fields, r)
+      })
+      let table_meta : Map[String, Json] = Map([])
+      table_meta["id"] = Json::string(table.id)
+      table_meta["name"] = Json::string(table.name)
+      let share_meta : Map[String, Json] = Map([])
+      share_meta["view_id"] = Json::string(share.view_id)
+      share_meta["allow_export"] = Json::boolean(share.allow_export)
+      share_meta["expires_at"] = Json::string(share.expires_at)
+      let data : Map[String, Json] = Map([])
+      data["table"] = Json::object(table_meta)
+      data["fields"] = Json::array(fields.map(f => f.to_json()))
+      data["records"] = Json::array(public_records)
+      data["views"] = table.views
+      data["format_rules"] = table.format_rules
+      data["share"] = Json::object(share_meta)
+      send_ok(conn, Json::object(data))
+    } catch {
+      BadRequest(c, m) => send_api_fail(conn, BadRequest(c, m))
+      Unauthorized(m) => send_api_fail(conn, Unauthorized(m))
+      Forbidden(m) => send_api_fail(conn, Forbidden(m))
+      NotFound(m) => send_api_fail(conn, NotFound(m))
+      Conflict(c, m, l) => send_api_fail(conn, Conflict(c, m, l))
+      PayloadTooLarge(m) => send_api_fail(conn, PayloadTooLarge(m))
+      InternalError(m) => send_api_fail(conn, InternalError(m))
+      err =>
+        send_json(conn, 500, err_envelope("INTERNAL_ERROR", @debug.to_string(err)))
+    }
+    return
+  }
+
   // 2. SSE endpoint (accepts ?token=<sse_token> OR Bearer auth)
   if segs.length() == 4 &&
     segs[1] == "tables" &&
@@ -413,6 +570,7 @@ pub async fn AppState::handle_request(
       let data : Map[String, Json] = Map([])
       data["user"] = user.to_json()
       data["engine"] = Json::string("moonbit-native")
+      data["version"] = Json::string(APP_VERSION)
       data["formula_functions"] = Json::number(
         @formula.list_functions().length().to_double(),
       )
@@ -537,7 +695,13 @@ pub async fn AppState::handle_request(
           let body = read_json_object(body_reader)
           let name = get_opt_string(body, "name")
           let views = body.get("views")
-          let updated = self.store.update_table(table_id, name?, views?)
+          let format_rules = body.get("format_rules")
+          let updated = self.store.update_table(
+            table_id,
+            name?,
+            views?,
+            format_rules?,
+          )
           self.broadcast_schema_updated(table_id)
           send_ok(conn, updated.to_json())
           return
@@ -553,6 +717,80 @@ pub async fn AppState::handle_request(
         }
         _ => ()
       }
+    }
+
+    // POST /api/tables/:id/query
+    if segs.length() == 4 &&
+      segs[1] == "tables" &&
+      segs[3] == "query" &&
+      req.meth == @http.Post {
+      let table_id = segs[2]
+      let table = match self.store.get_table(table_id) {
+        Some(t) => t
+        None => raise NotFound("Table not found: \{table_id}")
+      }
+      let body = read_json_object(body_reader)
+      let fields = self.store.list_fields(table_id)
+      let records = self.store.list_records(table_id, fields)
+      let result = execute_table_query(table, fields, records, body)
+      send_ok(conn, result)
+      return
+    }
+
+    // GET / PUT /api/tables/:id/share
+    if segs.length() == 4 && segs[1] == "tables" && segs[3] == "share" {
+      let table_id = segs[2]
+      match req.meth {
+        @http.Get => {
+          drain_body(body_reader)
+          match self.store.get_table(table_id) {
+            None => raise NotFound("Table not found: \{table_id}")
+            Some(_) => ()
+          }
+          match self.store.get_share_by_table(table_id) {
+            Some(share) => send_ok(conn, share.to_config_json())
+            None => send_ok(conn, empty_share_config_json())
+          }
+          return
+        }
+        @http.Put => {
+          let body = read_json_object(body_reader)
+          let enabled = get_opt_bool(body, "enabled")
+          let password = get_opt_string(body, "password")
+          let clear_password = get_opt_bool(body, "clear_password").unwrap_or(
+            false,
+          )
+          let expires_at = get_opt_nullable_string(body, "expires_at")
+          let view_id = get_opt_nullable_string(body, "view_id")
+          let allow_export = get_opt_bool(body, "allow_export")
+          let share = self.store.upsert_share(
+            table_id,
+            enabled?,
+            password?,
+            clear_password~,
+            expires_at?,
+            view_id?,
+            allow_export?,
+            user_id=user.userid,
+          )
+          send_ok(conn, share.to_config_json())
+          return
+        }
+        _ => ()
+      }
+    }
+
+    // POST /api/tables/:id/share/rotate
+    if segs.length() == 5 &&
+      segs[1] == "tables" &&
+      segs[3] == "share" &&
+      segs[4] == "rotate" &&
+      req.meth == @http.Post {
+      drain_body(body_reader)
+      let table_id = segs[2]
+      let share = self.store.rotate_share_token(table_id, user_id=user.userid)
+      send_ok(conn, share.to_config_json())
+      return
     }
 
     // POST /api/tables/:tableId/fields
@@ -575,6 +813,80 @@ pub async fn AppState::handle_request(
       )
       self.broadcast_schema_updated(table_id)
       send_ok(conn, field.to_json(), status=201)
+      return
+    }
+
+    // POST /api/tables/:id/query
+    if segs.length() == 4 &&
+      segs[1] == "tables" &&
+      segs[3] == "query" &&
+      req.meth == @http.Post {
+      let table_id = segs[2]
+      let table = match self.store.get_table(table_id) {
+        Some(t) => t
+        None => raise NotFound("Table not found: \{table_id}")
+      }
+      let body = read_json_object(body_reader)
+      let fields = self.store.list_fields(table_id)
+      let records = self.store.list_records(table_id, fields)
+      let result = execute_table_query(table, fields, records, body)
+      send_ok(conn, result)
+      return
+    }
+
+    // GET / PUT /api/tables/:id/share
+    if segs.length() == 4 && segs[1] == "tables" && segs[3] == "share" {
+      let table_id = segs[2]
+      match req.meth {
+        @http.Get => {
+          drain_body(body_reader)
+          match self.store.get_table(table_id) {
+            None => raise NotFound("Table not found: \{table_id}")
+            Some(_) => ()
+          }
+          match self.store.get_share_by_table(table_id) {
+            Some(share) => send_ok(conn, share.to_config_json())
+            None => send_ok(conn, empty_share_config_json())
+          }
+          return
+        }
+        @http.Put => {
+          let body = read_json_object(body_reader)
+          let enabled = get_opt_bool(body, "enabled")
+          let password = get_opt_string(body, "password")
+          let clear_password = get_opt_bool(body, "clear_password").unwrap_or(
+            false,
+          )
+          let expires_at = get_opt_nullable_string(body, "expires_at")
+          let view_id = get_opt_nullable_string(body, "view_id")
+          let allow_export = get_opt_bool(body, "allow_export")
+          let share = self.store.upsert_share(
+            table_id,
+            enabled?,
+            password?,
+            clear_password~,
+            expires_at?,
+            view_id?,
+            allow_export?,
+            user_id=user.userid,
+          )
+          send_ok(conn, share.to_config_json())
+          return
+        }
+        _ => ()
+      }
+    }
+
+    // POST /api/tables/:id/share/rotate
+    if segs.length() == 5 &&
+      segs[1] == "tables" &&
+      segs[3] == "share" &&
+      segs[4] == "rotate" &&
+      req.meth == @http.Post {
+      drain_body(body_reader)
+      let table_id = segs[2]
+      let share = self.store.rotate_share_token(table_id, user_id=user.userid)
+      send_ok(conn, share.to_config_json())
       return
     }
 

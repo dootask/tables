@@ -1,7 +1,15 @@
+import {
+  buildRowContextByFieldName,
+  evalFormula,
+  isFormulaEngineReady,
+} from '@/lib/formula-engine'
 import type {
   CellValue,
   Field,
   FilterCondition,
+  FormatRule,
+  FormatRuleStyle,
+  ImageRef,
   MemberRef,
   OptionColor,
   SelectOptionItem,
@@ -10,6 +18,183 @@ import type {
   TableRecord,
   TaskRef,
 } from '@/lib/types'
+
+export const FORMAT_RULE_STYLES: FormatRuleStyle[] = [
+  'amber',
+  'red',
+  'green',
+  'blue',
+  'purple',
+]
+
+export function getFormatRulePalette(style: FormatRuleStyle): {
+  bg: string
+  dot: string
+  text: string
+} {
+  switch (style) {
+    case 'amber':
+      return {
+        bg: 'var(--cf-amber-bg)',
+        dot: 'var(--warning)',
+        text: 'var(--warning-text)',
+      }
+    case 'red':
+      return {
+        bg: 'var(--cf-red-bg)',
+        dot: 'var(--danger)',
+        text: 'var(--danger-text)',
+      }
+    case 'green':
+      return {
+        bg: 'var(--cf-green-bg)',
+        dot: 'var(--brand)',
+        text: 'var(--primary-text)',
+      }
+    case 'blue':
+      return {
+        bg: 'var(--cf-blue-bg)',
+        dot: 'var(--info)',
+        text: 'var(--info-text)',
+      }
+    case 'purple':
+      return {
+        bg: 'var(--cf-purple-bg)',
+        dot: 'var(--tag-purple-text)',
+        text: 'var(--tag-purple-text)',
+      }
+  }
+}
+
+export function normalizeImageRefs(raw: unknown): ImageRef[] {
+  if (!raw) return []
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim()
+    return trimmed ? [{ url: trimmed }] : []
+  }
+  if (!Array.isArray(raw)) return []
+  const out: ImageRef[] = []
+  for (const item of raw) {
+    if (typeof item === 'string') {
+      const s = item.trim()
+      if (s) out.push({ url: s })
+    } else if (item && typeof item === 'object') {
+      const obj = item as { url?: unknown; path?: unknown; name?: unknown }
+      const url = typeof obj.url === 'string' ? obj.url.trim() : ''
+      if (url) {
+        out.push({
+          url,
+          path: typeof obj.path === 'string' ? obj.path : undefined,
+          name: typeof obj.name === 'string' ? obj.name : undefined,
+        })
+      }
+    }
+  }
+  return out
+}
+
+export interface EvaluatedRowFormatting {
+  rowStyle: FormatRuleStyle | null
+  cellStyles: Record<string, FormatRuleStyle>
+}
+
+export function evaluateFormatRulesForRecord(
+  record: TableRecord,
+  fields: Field[],
+  rules: FormatRule[],
+): EvaluatedRowFormatting {
+  const result: EvaluatedRowFormatting = { rowStyle: null, cellStyles: {} }
+  const enabled = rules.filter((r) => r.enabled && r.expression.trim() !== '')
+  if (enabled.length === 0 || !isFormulaEngineReady()) return result
+
+  const rowCtx = buildRowContextByFieldName(fields, record.cells)
+  for (const f of fields) {
+    if (f.type === 'formula') {
+      const comp = record.computed[f.id]
+      if (comp && comp.ok) {
+        rowCtx[f.name] = comp.value
+      }
+    }
+  }
+
+  for (const rule of enabled) {
+    const res = evalFormula(rule.expression, rowCtx)
+    const matched =
+      res.ok &&
+      res.value !== null &&
+      res.value !== undefined &&
+      res.value !== false &&
+      res.value !== 0 &&
+      res.value !== ''
+    if (!matched) continue
+    if (!rule.target_field_id) {
+      if (!result.rowStyle) result.rowStyle = rule.style
+    } else if (!result.cellStyles[rule.target_field_id]) {
+      result.cellStyles[rule.target_field_id] = rule.style
+    }
+  }
+  return result
+}
+
+/**
+ * Parse TSV clipboard text from Excel / Feishu / Google Sheets, supporting
+ * quoted cells containing tabs or newlines.
+ */
+export function parseTsvClipboard(raw: string): string[][] {
+  if (!raw) return []
+  const rows: string[][] = []
+  let row: string[] = []
+  let field = ''
+  let inQuotes = false
+
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i]
+    if (inQuotes) {
+      if (ch === '"') {
+        if (raw[i + 1] === '"') {
+          field += '"'
+          i += 1
+        } else {
+          inQuotes = false
+        }
+      } else {
+        field += ch
+      }
+    } else if (ch === '"' && field === '') {
+      inQuotes = true
+    } else if (ch === '\t') {
+      row.push(field)
+      field = ''
+    } else if (ch === '\r') {
+      if (raw[i + 1] === '\n') i += 1
+      row.push(field)
+      rows.push(row)
+      row = []
+      field = ''
+    } else if (ch === '\n') {
+      row.push(field)
+      rows.push(row)
+      row = []
+      field = ''
+    } else {
+      field += ch
+    }
+  }
+  if (field !== '' || row.length > 0) {
+    row.push(field)
+    rows.push(row)
+  }
+
+  // Strip a single trailing empty line produced by Excel/Feishu copy
+  while (
+    rows.length > 1 &&
+    rows[rows.length - 1].length === 1 &&
+    rows[rows.length - 1][0] === ''
+  ) {
+    rows.pop()
+  }
+  return rows
+}
 
 export const OPTION_COLORS: OptionColor[] = [
   'green',
@@ -156,6 +341,10 @@ export function getDisplayText(field: Field, record: TableRecord): string {
       const task = val as TaskRef | null
       return task ? `#${task.id} ${task.name}` : ''
     }
+    case 'image': {
+      const imgs = normalizeImageRefs(val)
+      return imgs.map((i) => i.name || i.url).join(', ')
+    }
     default:
       return String(val)
   }
@@ -195,6 +384,10 @@ export function getRawComparableValue(
   if (field.type === 'task') {
     const t = val as TaskRef | null
     return t ? t.name : null
+  }
+  if (field.type === 'image') {
+    const imgs = normalizeImageRefs(val)
+    return imgs.length > 0 ? imgs.map((i) => i.url).join(', ') : null
   }
   return String(val)
 }

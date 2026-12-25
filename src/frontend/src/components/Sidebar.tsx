@@ -6,6 +6,7 @@ import {
   FolderKanban,
   MoreHorizontal,
   Plus,
+  Sparkles,
   Table2,
   Trash2,
 } from 'lucide-react'
@@ -29,6 +30,7 @@ interface SidebarProps {
   onCreateTable: (workbookId: string) => void
   onEditTable: (table: TableSummary) => void
   onDeleteTable: (table: TableSummary) => void
+  onAICreateTable: () => void
 }
 
 const SIDEBAR_WIDTH_KEY = 'dootask:tables:sidebar-width'
@@ -62,6 +64,7 @@ export function Sidebar({
   onCreateTable,
   onEditTable,
   onDeleteTable,
+  onAICreateTable,
 }: SidebarProps) {
   const { locale, t } = useLocale()
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({})
@@ -308,6 +311,21 @@ export function Sidebar({
             )
           })
         )}
+      </div>
+
+      {/* Subtle AI Create Table footer button */}
+      <div className="shrink-0 border-t border-[var(--separator)] p-2.5">
+        <button
+          type="button"
+          onClick={() => {
+            onAICreateTable()
+            onCloseMobile()
+          }}
+          className="flex h-8 w-full items-center justify-center gap-1.5 rounded-xl bg-[var(--primary-soft)]/80 px-3 text-xs font-medium text-[var(--primary-text)] transition hover:bg-[var(--primary-soft-hover)]"
+        >
+          <Sparkles className="h-3.5 w-3.5 shrink-0" />
+          <span>{t('aiCreateTable')}</span>
+        </button>
       </div>
     </div>
   )

@@ -2,18 +2,22 @@ import { useState } from 'react'
 import {
   ArrowDownWideNarrow,
   ArrowUpNarrowWide,
+  Columns3,
   Download,
   Filter,
   Layers,
+  Palette,
   Plus,
   Search,
   Send,
+  Sparkles,
   Trash2,
   Upload,
   X,
 } from 'lucide-react'
 import { Popover } from 'radix-ui'
 import { AppSelect } from '@/components/ui/AppSelect'
+import { FieldTypeIcon } from '@/components/ui/Badge'
 import { overlayCollisionPadding } from '@/lib/host-layout'
 import { useLocale } from '@/lib/i18n'
 import type {
@@ -35,6 +39,11 @@ interface ToolbarProps {
   onSortsChange: (next: SortRule[]) => void
   selectedCount: number
   onBatchDelete: () => void
+  hiddenFieldIds: string[]
+  onHiddenFieldIdsChange: (next: string[]) => void
+  activeFormatRulesCount: number
+  onOpenFormatRules: () => void
+  onAIAnalyze: () => void
   onOpenImport: () => void
   onExportXlsx: () => void
   exporting: boolean
@@ -70,6 +79,11 @@ export function Toolbar({
   onSortsChange,
   selectedCount,
   onBatchDelete,
+  hiddenFieldIds,
+  onHiddenFieldIdsChange,
+  activeFormatRulesCount,
+  onOpenFormatRules,
+  onAIAnalyze,
   onOpenImport,
   onExportXlsx,
   exporting,
@@ -116,6 +130,17 @@ export function Toolbar({
 
   function removeFilter(id: string) {
     onFiltersChange(filters.filter((f) => f.id !== id))
+  }
+
+  const hiddenSet = new Set(hiddenFieldIds)
+  function toggleFieldVisibility(fieldId: string) {
+    const next = new Set(hiddenFieldIds)
+    if (next.has(fieldId)) {
+      next.delete(fieldId)
+    } else {
+      next.add(fieldId)
+    }
+    onHiddenFieldIdsChange(Array.from(next))
   }
 
   const activeFilterCount =
@@ -293,6 +318,101 @@ export function Toolbar({
               </div>
             )}
 
+            {/* Column visibility Popover */}
+            <Popover.Root>
+              <Popover.Trigger asChild>
+                <button
+                  type="button"
+                  className={`inline-flex h-7 items-center gap-1.5 rounded-full px-3 text-xs font-medium transition ${
+                    hiddenFieldIds.length > 0
+                      ? 'bg-[var(--primary-soft)] text-[var(--primary-text)] hover:bg-[var(--primary-soft-hover)]'
+                      : 'bg-[var(--fill)] text-[var(--text-2)] hover:bg-[var(--fill-hover)] hover:text-[var(--text)]'
+                  }`}
+                >
+                  <Columns3 className="h-3 w-3" />
+                  <span>{t('fieldsBtn')}</span>
+                  {hiddenFieldIds.length > 0 && (
+                    <span className="rounded-full bg-[var(--brand)] px-1.5 text-[10px] leading-4 text-white">
+                      {hiddenFieldIds.length}
+                    </span>
+                  )}
+                </button>
+              </Popover.Trigger>
+              <Popover.Portal>
+                <Popover.Content
+                  align="start"
+                  sideOffset={6}
+                  collisionPadding={overlayCollisionPadding()}
+                  className="z-[85] w-60 rounded-2xl bg-[var(--overlay)] p-3 text-[var(--text)] animate-in fade-in-0 zoom-in-95 duration-150"
+                  style={{ boxShadow: 'var(--overlay-shadow)' }}
+                >
+                  <div className="mb-2 flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-[var(--text)]">
+                      {t('fieldsVisibilityTitle')}
+                    </span>
+                    {hiddenFieldIds.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => onHiddenFieldIdsChange([])}
+                        className="text-xs text-[var(--primary-text)] hover:underline"
+                      >
+                        {t('fieldsShowAll')}
+                      </button>
+                    )}
+                  </div>
+                  <div className="max-h-64 space-y-1 overflow-y-auto pr-0.5">
+                    {fields.map((field) => {
+                      const visible = !hiddenSet.has(field.id)
+                      const locked = field.is_primary
+                      return (
+                        <div
+                          key={field.id}
+                          className="flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 hover:bg-[var(--fill-subtle)]"
+                        >
+                          <div className="flex min-w-0 items-center gap-1.5">
+                            <FieldTypeIcon
+                              type={field.type}
+                              className="h-3.5 w-3.5 shrink-0 text-[var(--text-3)]"
+                            />
+                            <span className="truncate text-xs text-[var(--text)]">
+                              {field.name}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            role="switch"
+                            aria-checked={visible}
+                            disabled={locked}
+                            onClick={() => toggleFieldVisibility(field.id)}
+                            className="tb-switch scale-75 disabled:opacity-50"
+                          />
+                        </div>
+                      )
+                    })}
+                  </div>
+                </Popover.Content>
+              </Popover.Portal>
+            </Popover.Root>
+
+            {/* Conditional formatting trigger */}
+            <button
+              type="button"
+              onClick={onOpenFormatRules}
+              className={`inline-flex h-7 items-center gap-1.5 rounded-full px-3 text-xs font-medium transition ${
+                activeFormatRulesCount > 0
+                  ? 'bg-[var(--primary-soft)] text-[var(--primary-text)] hover:bg-[var(--primary-soft-hover)]'
+                  : 'bg-[var(--fill)] text-[var(--text-2)] hover:bg-[var(--fill-hover)] hover:text-[var(--text)]'
+              }`}
+            >
+              <Palette className="h-3 w-3" />
+              <span>{t('formatRulesBtn')}</span>
+              {activeFormatRulesCount > 0 && (
+                <span className="rounded-full bg-[var(--brand)] px-1.5 text-[10px] leading-4 text-white">
+                  {activeFormatRulesCount}
+                </span>
+              )}
+            </button>
+
             {sorts.length > 0 && (
               <button
                 type="button"
@@ -327,10 +447,10 @@ export function Toolbar({
           </div>
         </div>
 
-        {/* Right: Sync badge + Import / Export / Share */}
+        {/* Right: Sync badge + AI Analyze / Import / Export / Share */}
         <div className="flex shrink-0 items-center gap-1.5">
           <span
-            className="hidden items-center gap-1.5 rounded-full bg-[var(--fill-subtle)] px-2.5 py-1 text-[11px] text-[var(--text-3)] lg:inline-flex"
+            className="hidden items-center gap-1.5 rounded-full bg-[var(--fill-subtle)] px-2.5 py-1 text-[11px] text-[var(--text-3)] xl:inline-flex"
             title={sseConnected ? t('liveSynced') : t('syncOffline')}
           >
             <span
@@ -344,6 +464,16 @@ export function Toolbar({
                 : `${filteredCount}/${totalCount}`}
             </span>
           </span>
+
+          <button
+            type="button"
+            onClick={onAIAnalyze}
+            className="inline-flex h-9 items-center gap-1.5 rounded-[10px] bg-[var(--block)] px-2.5 text-xs font-medium text-[var(--primary-text)] tb-hover-block md:h-7 md:rounded-full md:bg-[var(--primary-soft)] md:px-3 md:hover:bg-[var(--primary-soft-hover)]"
+            title={t('aiAnalyze')}
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">{t('aiAnalyze')}</span>
+          </button>
 
           <button
             type="button"
