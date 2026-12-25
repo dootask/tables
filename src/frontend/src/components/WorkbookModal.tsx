@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { AppSelect } from '@/components/ui/AppSelect'
 import { AnimatedModal } from '@/components/ui/ModalShell'
 import { useLocale } from '@/lib/i18n'
@@ -24,7 +24,11 @@ export function WorkbookModal({
   onSubmit,
 }: WorkbookModalProps) {
   const { locale, t } = useLocale()
-  const isEdit = Boolean(workbook)
+  const lastIsEditRef = useRef(Boolean(workbook))
+  if (open) {
+    lastIsEditRef.current = Boolean(workbook)
+  }
+  const isEdit = open ? Boolean(workbook) : lastIsEditRef.current
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
   const [templateId, setTemplateId] = useState('')
@@ -158,7 +162,11 @@ export function TableNameModal({
   onSubmit,
 }: TableNameModalProps) {
   const { t } = useLocale()
-  const isEdit = Boolean(table)
+  const lastIsEditRef = useRef(Boolean(table))
+  if (open) {
+    lastIsEditRef.current = Boolean(table)
+  }
+  const isEdit = open ? Boolean(table) : lastIsEditRef.current
   const [name, setName] = useState('')
   const [saving, setSaving] = useState(false)
 

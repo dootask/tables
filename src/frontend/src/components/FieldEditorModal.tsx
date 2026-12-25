@@ -71,7 +71,11 @@ export function FieldEditorModal({
   onSubmit,
 }: FieldEditorModalProps) {
   const { t } = useLocale()
-  const isEdit = Boolean(field)
+  const lastIsEditRef = useRef(Boolean(field))
+  if (open) {
+    lastIsEditRef.current = Boolean(field)
+  }
+  const isEdit = open ? Boolean(field) : lastIsEditRef.current
   const exprRef = useRef<HTMLTextAreaElement>(null)
 
   const [name, setName] = useState('')

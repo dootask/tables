@@ -1136,7 +1136,7 @@ export function App() {
         defaultType={fieldModal.defaultType}
         allFields={fields}
         sampleRecord={records[0] ?? null}
-        onClose={() => setFieldModal({ open: false, field: null })}
+        onClose={() => setFieldModal((prev) => ({ ...prev, open: false }))}
         onSubmit={handleSubmitField}
       />
 
@@ -1145,7 +1145,7 @@ export function App() {
         open={workbookModal.open}
         workbook={workbookModal.workbook}
         templates={templates}
-        onClose={() => setWorkbookModal({ open: false, workbook: null })}
+        onClose={() => setWorkbookModal((prev) => ({ ...prev, open: false }))}
         onSubmit={handleSubmitWorkbook}
       />
 
@@ -1153,9 +1153,7 @@ export function App() {
       <TableNameModal
         open={tableModal.open}
         table={tableModal.table}
-        onClose={() =>
-          setTableModal({ open: false, workbookId: null, table: null })
-        }
+        onClose={() => setTableModal((prev) => ({ ...prev, open: false }))}
         onSubmit={handleSubmitTable}
       />
 

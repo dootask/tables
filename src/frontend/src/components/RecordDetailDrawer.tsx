@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertCircle,
   ExternalLink,
@@ -73,13 +73,34 @@ export function RecordDetailDrawer({
     return recomputeRecordLocally(fields, base)
   }, [isCreate, draftCells, fields])
 
-  const activeRecord = isCreate ? draftRecord : record
+  const activeRecordLive = isCreate ? draftRecord : record
+
+  // Freeze last rendered snapshot while closing so the 220ms slide-out animation never blanks or flips mode
+  const lastSnapshotRef = useRef<{
+    isCreate: boolean
+    record: TableRecord | null
+    activeRecord: TableRecord | null
+  }>({ isCreate: false, record: null, activeRecord: null })
+
+  if (open && activeRecordLive) {
+    lastSnapshotRef.current = {
+      isCreate,
+      record,
+      activeRecord: activeRecordLive,
+    }
+  }
+
+  const displayIsCreate = open ? isCreate : lastSnapshotRef.current.isCreate
+  const displayRecord = open ? record : lastSnapshotRef.current.record
+  const activeRecord = open
+    ? activeRecordLive
+    : lastSnapshotRef.current.activeRecord
 
   const primary = getPrimaryField(fields)
-  const title = isCreate
+  const title = displayIsCreate
     ? t('newRecord')
-    : record && primary
-      ? getDisplayText(primary, record) || t('recordDetail')
+    : displayRecord && primary
+      ? getDisplayText(primary, displayRecord) || t('recordDetail')
       : t('recordDetail')
 
   const editableFields = fields.filter((f) => f.type !== 'formula')
@@ -103,10 +124,10 @@ export function RecordDetailDrawer({
       onClose={onClose}
       title={title}
       headerRight={
-        record ? (
+        !displayIsCreate && displayRecord ? (
           <button
             type="button"
-            onClick={() => onDelete(record)}
+            onClick={() => onDelete(displayRecord)}
             className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-3)] hover:bg-[var(--danger-soft)] hover:text-[var(--danger-text)]"
             title={t('delete')}
           >
@@ -115,7 +136,7 @@ export function RecordDetailDrawer({
         ) : null
       }
       footer={
-        isCreate ? (
+        displayIsCreate ? (
           <>
             <button
               type="button"
@@ -134,32 +155,34 @@ export function RecordDetailDrawer({
               <span>{submitting ? t('saving') : t('create')}</span>
             </button>
           </>
-        ) : record ? (
+        ) : displayRecord ? (
           <>
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={() => onCreateTask(record)}
+                onClick={() => onCreateTask(displayRecord)}
                 className="inline-flex h-8 items-center gap-1.5 rounded-full bg-[var(--brand)] px-3.5 text-xs font-medium text-white transition tb-hover-primary"
               >
                 <ListPlus className="h-3.5 w-3.5" />
                 <span>{t('toDooTaskTask')}</span>
               </button>
-              {record.linked_task_id && record.linked_task_id > 0 ? (
+              {displayRecord.linked_task_id && displayRecord.linked_task_id > 0 ? (
                 <button
                   type="button"
-                  onClick={() => void openDooTaskTask(record.linked_task_id!)}
+                  onClick={() =>
+                    void openDooTaskTask(displayRecord.linked_task_id!)
+                  }
                   className="inline-flex h-8 items-center gap-1 rounded-full bg-[var(--info-soft)] px-3 text-xs font-medium text-[var(--info-text)]"
                 >
                   <ExternalLink className="h-3 w-3" />
                   <span>
-                    {t('openTask')} #{record.linked_task_id}
+                    {t('openTask')} #{displayRecord.linked_task_id}
                   </span>
                 </button>
               ) : null}
             </div>
             <span className="text-[11px] tabular-nums text-[var(--text-3)]">
-              v{record.version}
+              v{displayRecord.version}
             </span>
           </>
         ) : null
