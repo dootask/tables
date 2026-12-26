@@ -1,6 +1,6 @@
 name = "dootask/tables_server"
 
-version = "0.2.2"
+version = "0.2.3"
 
 description = "MoonBit 1.0 Native backend server for DooTask Tables"
 

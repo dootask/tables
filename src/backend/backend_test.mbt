@@ -511,7 +511,7 @@ async test "full HTTP loopback: auth, CRUD, formulas, exports, DooTask proxy, SS
     let h_json = @json.parse(h_body.text())
     let h_data = json_get_obj(h_json, "data")
     assert_eq(json_get_str(h_data, "engine"), "moonbit-native")
-    assert_eq(json_get_str(h_data, "version"), "0.2.2")
+    assert_eq(json_get_str(h_data, "version"), "0.2.3")
 
     // B. Auth required -> 401 when missing or invalid
     let (u_resp, _) = @http.get("\{base}/api/ping")
@@ -528,7 +528,7 @@ async test "full HTTP loopback: auth, CRUD, formulas, exports, DooTask proxy, SS
     let (p_resp, p_body) = @http.get("\{base}/api/ping", headers=hdr)
     assert_eq(p_resp.code, 200)
     let p_data = json_get_obj(@json.parse(p_body.text()), "data")
-    assert_eq(json_get_str(p_data, "version"), "0.2.2")
+    assert_eq(json_get_str(p_data, "version"), "0.2.3")
     assert_eq(json_get_num(p_data, "formula_functions"), 50.0)
     let p_user = match p_data.get("user") {
       Some(Object(u)) => u
