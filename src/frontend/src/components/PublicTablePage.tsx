@@ -356,12 +356,12 @@ export function PublicTablePage({ token }: PublicTablePageProps) {
             </span>
           </div>
 
-          <div className="flex items-center gap-2">
-            <div className="relative w-44 sm:w-56">
+          <div className="flex w-full flex-wrap items-center gap-2 md:w-auto md:flex-nowrap">
+            <div className="relative w-full md:w-56">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--text-3)]" />
               <input
                 type="text"
-                className="tb-input with-icon !h-8 !rounded-full !text-xs"
+                className="tb-input with-icon !h-9 !rounded-full !text-xs md:!h-8"
                 value={keyword}
                 onChange={(e) => setKeyword(e.target.value)}
                 placeholder={t('searchPlaceholder')}
@@ -387,10 +387,10 @@ export function PublicTablePage({ token }: PublicTablePageProps) {
                     filteredRecords,
                   )
                 }
-                className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-[var(--brand)] px-3.5 text-xs font-medium text-white tb-hover-primary"
+                className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-[var(--brand)] px-3.5 text-xs font-medium text-white tb-hover-primary md:h-8"
               >
                 <Download className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">{t('exportXlsx')}</span>
+                <span>{t('exportXlsx')}</span>
               </button>
             )}
           </div>

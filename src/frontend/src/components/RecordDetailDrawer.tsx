@@ -141,7 +141,7 @@ export function RecordDetailDrawer({
             <button
               type="button"
               onClick={onClose}
-              className="inline-flex h-8 items-center rounded-full bg-[var(--fill-button)] px-4 text-xs font-medium text-[var(--text)] transition hover:bg-[var(--fill-button-hover)]"
+              className="inline-flex h-10 items-center rounded-full bg-[var(--fill-button)] px-4 text-sm font-medium text-[var(--text)] transition hover:bg-[var(--fill-button-hover)] md:h-8 md:text-[13px]"
             >
               {t('cancel')}
             </button>
@@ -149,7 +149,7 @@ export function RecordDetailDrawer({
               type="button"
               disabled={submitting}
               onClick={() => void handleSubmitCreate()}
-              className="inline-flex h-8 items-center gap-1.5 rounded-full bg-[var(--brand)] px-4 text-xs font-medium text-white transition tb-hover-primary disabled:opacity-50"
+              className="inline-flex h-10 items-center gap-1.5 rounded-full bg-[var(--brand)] px-4 text-sm font-medium text-white transition tb-hover-primary disabled:opacity-50 md:h-8 md:text-[13px]"
             >
               <Plus className="h-3.5 w-3.5" />
               <span>{submitting ? t('saving') : t('create')}</span>
@@ -157,13 +157,13 @@ export function RecordDetailDrawer({
           </>
         ) : displayRecord ? (
           <>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={() => onCreateTask(displayRecord)}
-                className="inline-flex h-8 items-center gap-1.5 rounded-full bg-[var(--brand)] px-3.5 text-xs font-medium text-white transition tb-hover-primary"
+                className="inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-full bg-[var(--brand)] px-4 text-sm font-medium text-white transition tb-hover-primary md:h-8 md:text-[13px]"
               >
-                <ListPlus className="h-3.5 w-3.5" />
+                <ListPlus className="h-3.5 w-3.5 shrink-0" />
                 <span>{t('toDooTaskTask')}</span>
               </button>
               {displayRecord.linked_task_id && displayRecord.linked_task_id > 0 ? (
@@ -172,16 +172,16 @@ export function RecordDetailDrawer({
                   onClick={() =>
                     void openDooTaskTask(displayRecord.linked_task_id!)
                   }
-                  className="inline-flex h-8 items-center gap-1 rounded-full bg-[var(--info-soft)] px-3 text-xs font-medium text-[var(--info-text)]"
+                  className="inline-flex h-10 items-center gap-1 whitespace-nowrap rounded-full bg-[var(--info-soft)] px-3.5 text-sm font-medium text-[var(--info-text)] md:h-8 md:text-[13px]"
                 >
-                  <ExternalLink className="h-3 w-3" />
+                  <ExternalLink className="h-3 w-3 shrink-0" />
                   <span>
                     {t('openTask')} #{displayRecord.linked_task_id}
                   </span>
                 </button>
               ) : null}
             </div>
-            <span className="text-[11px] tabular-nums text-[var(--text-3)]">
+            <span className="shrink-0 text-[11px] tabular-nums text-[var(--text-3)]">
               v{displayRecord.version}
             </span>
           </>

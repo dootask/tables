@@ -1,5 +1,5 @@
 ///|
-pub const APP_VERSION : String = "0.2.0"
+pub const APP_VERSION : String = "0.2.1"
 
 ///|
 pub const MAX_EXPORT_BYTES : Int = 10 * 1024 * 1024

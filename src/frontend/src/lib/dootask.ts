@@ -249,6 +249,16 @@ export async function pickDooTaskUsers(options?: {
     if (ids.length === 0) return []
     const profiles = await tools.fetchUsers(ids).catch(() => [])
     const map = new Map(profiles.map((u) => [Number(u.userid), u]))
+    for (const u of profiles) {
+      const uid = Number(u.userid)
+      if (uid > 0) {
+        userProfileCache.set(uid, {
+          userid: uid,
+          nickname: u.nickname || `用户#${uid}`,
+          userimg: u.userimg || undefined,
+        })
+      }
+    }
     return ids.map((id) => {
       const u = map.get(id)
       return {
@@ -260,6 +270,117 @@ export async function pickDooTaskUsers(options?: {
   } catch {
     return null
   }
+}
+
+export async function pickDooTaskGroup(options?: {
+  selected?: Array<number>
+  title?: string
+  placeholder?: string
+}): Promise<number | null> {
+  const tools = await getHostedTools()
+  if (!tools) return null
+  try {
+    const res = await tools.selectUsers({
+      includeGroups: true,
+      onlyGroups: true,
+      max: 1,
+      selected: options?.selected,
+      title: options?.title,
+      placeholder: options?.placeholder,
+    })
+    const ids = (res.groups ?? []).map((id) => Number(id)).filter((n) => n > 0)
+    return ids[0] ?? 0
+  } catch {
+    return null
+  }
+}
+
+// Batched user profile cache for hydrating MemberChip avatars via host fetchUsers
+const userProfileCache = new Map<number, MemberRef | null>()
+let pendingUserIds = new Set<number>()
+let pendingResolvers: Array<{
+  id: number
+  resolve: (val: MemberRef | null) => void
+}> = []
+let flushScheduled = false
+
+async function flushPendingUserProfiles(): Promise<void> {
+  flushScheduled = false
+  const ids = Array.from(pendingUserIds)
+  const resolvers = pendingResolvers
+  pendingUserIds = new Set()
+  pendingResolvers = []
+  if (ids.length === 0) return
+
+  const tools = await getHostedTools()
+  if (!tools) {
+    for (const r of resolvers) r.resolve(null)
+    return
+  }
+
+  try {
+    const profiles = await tools.fetchUsers(ids).catch(() => [])
+    const map = new Map<number, MemberRef>()
+    for (const u of profiles) {
+      const uid = Number(u.userid)
+      if (uid > 0) {
+        const ref: MemberRef = {
+          userid: uid,
+          nickname: u.nickname || `用户#${uid}`,
+          userimg: u.userimg || undefined,
+        }
+        map.set(uid, ref)
+        userProfileCache.set(uid, ref)
+      }
+    }
+    for (const id of ids) {
+      if (!userProfileCache.has(id)) {
+        userProfileCache.set(id, null)
+      }
+    }
+    for (const r of resolvers) {
+      r.resolve(map.get(r.id) ?? userProfileCache.get(r.id) ?? null)
+    }
+  } catch {
+    for (const r of resolvers) r.resolve(null)
+  }
+}
+
+export function fetchDooTaskUserProfile(
+  userid: number,
+): Promise<MemberRef | null> {
+  if (!userid || userid <= 0) return Promise.resolve(null)
+  if (userProfileCache.has(userid)) {
+    return Promise.resolve(userProfileCache.get(userid) ?? null)
+  }
+  return new Promise((resolve) => {
+    pendingUserIds.add(userid)
+    pendingResolvers.push({ id: userid, resolve })
+    if (!flushScheduled) {
+      flushScheduled = true
+      window.setTimeout(() => {
+        void flushPendingUserProfiles()
+      }, 16)
+    }
+  })
+}
+
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+}
+
+export function plainTextToTaskHtml(text: string): string {
+  const normalized = text.replace(/\r\n?/g, '\n').trim()
+  if (!normalized) return ''
+  return normalized
+    .split('\n')
+    .map((line) => (line.trim() ? `<p>${escapeHtml(line)}</p>` : '<p><br></p>'))
+    .join('')
 }
 
 export async function openUserCardSafe(userid: number): Promise<void> {
@@ -283,7 +404,7 @@ export async function openDooTaskAddTask(params: {
   try {
     await tools.addTask({
       name: params.name,
-      content: params.content,
+      content: plainTextToTaskHtml(params.content),
       ...(params.projectId && params.projectId > 0
         ? { projectId: params.projectId }
         : {}),

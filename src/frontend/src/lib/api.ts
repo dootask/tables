@@ -290,7 +290,7 @@ export function uploadExportApi(body: {
 
 // DooTask Dialogs & Share
 export async function fetchDooTaskDialogs(): Promise<DooTaskDialog[]> {
-  const raw = await request<unknown>('/dootask/dialogs')
+  const raw = await request<unknown>('/dootask/dialogs?pagesize=100')
   if (Array.isArray(raw)) return raw as DooTaskDialog[]
   if (raw && typeof raw === 'object') {
     const obj = raw as Record<string, unknown>

@@ -38,13 +38,13 @@ export function AppSelect({
 
   const triggerClass =
     variant === 'pill'
-      ? `inline-flex h-7 items-center justify-between gap-1.5 rounded-full px-3 text-xs font-medium outline-none transition-colors whitespace-nowrap select-none disabled:opacity-50 ${
+      ? `inline-flex h-9 md:h-8 items-center justify-between gap-1.5 rounded-full px-3 text-xs font-medium outline-none transition-colors whitespace-nowrap select-none disabled:opacity-50 ${
           isPillActive
             ? 'bg-[var(--primary-soft)] text-[var(--primary-text)] hover:bg-[var(--primary-soft-hover)]'
             : 'bg-[var(--fill)] text-[var(--text-2)] hover:bg-[var(--fill-hover)] hover:text-[var(--text)]'
         } ${className}`
       : variant === 'compact'
-        ? `inline-flex h-7 items-center justify-between gap-1 rounded-lg bg-[var(--fill)] px-2 text-xs text-[var(--text)] outline-none transition-colors hover:bg-[var(--fill-hover)] disabled:opacity-50 ${className}`
+        ? `inline-flex h-8 md:h-7 items-center justify-between gap-1 whitespace-nowrap rounded-lg bg-[var(--fill)] px-2.5 text-xs text-[var(--text)] outline-none transition-colors hover:bg-[var(--fill-hover)] disabled:opacity-50 ${className}`
         : `inline-flex h-10 md:h-8 w-full min-w-0 items-center justify-between gap-2 rounded-[10px] md:rounded-lg bg-[var(--fill)] px-3 text-[16px] md:text-[13px] text-[var(--text)] outline-none transition-colors border-[1.5px] border-transparent hover:border-[var(--input-border-hover)] focus:border-[var(--input-border-focus)] focus:bg-[var(--block)] data-[state=open]:border-[var(--input-border-focus)] data-[state=open]:bg-[var(--block)] disabled:opacity-50 ${className}`
 
   return (

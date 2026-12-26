@@ -440,26 +440,47 @@ export function CellRenderer({
       onCommit(field.id, picked)
     }
 
+    if (mode === 'drawer') {
+      return (
+        <div className="flex min-h-10 w-full min-w-0 items-center justify-between gap-2 rounded-[10px] bg-[var(--fill)] px-2.5 py-1.5 md:min-h-8 md:rounded-lg md:py-1">
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+            {members.length > 0 ? (
+              members.map((m) => <MemberChip key={m.userid} member={m} />)
+            ) : (
+              <span className="text-[13px] text-[var(--text-3)]">
+                {t('noMember')}
+              </span>
+            )}
+          </div>
+          {!readOnly && (
+            <button
+              type="button"
+              onClick={(e) => void handlePick(e)}
+              className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg bg-[var(--block)] px-2.5 text-xs font-medium text-[var(--text)] shadow-xs transition hover:bg-[var(--fill-hover)]"
+              title={t('pickMember')}
+            >
+              <UserPlus className="h-3.5 w-3.5 shrink-0 text-[var(--primary-text)]" />
+              <span>{t('pickMember')}</span>
+            </button>
+          )}
+        </div>
+      )
+    }
+
     return (
-      <div
-        className={`flex w-full flex-wrap items-center gap-1 ${
-          mode === 'drawer' ? 'min-h-9' : ''
-        }`}
-      >
+      <div className="flex w-full min-w-0 flex-wrap items-center gap-1">
         {members.map((m) => (
-          <MemberChip key={m.userid} member={m} compact={mode === 'grid'} />
+          <MemberChip key={m.userid} member={m} compact />
         ))}
         {!readOnly && (
           <button
             type="button"
             onClick={(e) => void handlePick(e)}
-            className="inline-flex h-6 items-center gap-1 rounded-full bg-[var(--fill-subtle)] px-2 text-[11px] text-[var(--text-3)] transition hover:bg-[var(--fill-hover)] hover:text-[var(--text)]"
+            className="inline-flex h-6 shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-[var(--fill-subtle)] px-2 text-[11px] text-[var(--text-3)] transition hover:bg-[var(--fill-hover)] hover:text-[var(--text)]"
             title={t('pickMember')}
           >
-            <UserPlus className="h-3 w-3" />
-            {(members.length === 0 || mode === 'drawer') && (
-              <span>{members.length === 0 ? t('pickMember') : '+'}</span>
-            )}
+            <UserPlus className="h-3 w-3 shrink-0" />
+            {members.length === 0 && <span>{t('pickMember')}</span>}
           </button>
         )}
         {readOnly && members.length === 0 && (
@@ -584,7 +605,7 @@ export function CellRenderer({
     }
     if (mode === 'drawer') {
       return (
-        <div className="flex items-center gap-1.5">
+        <div className="flex min-w-0 items-center gap-1.5">
           <input
             type="url"
             className="tb-input"
@@ -600,7 +621,7 @@ export function CellRenderer({
               href={/^https?:\/\//i.test(str) ? str : `https://${str}`}
               target="_blank"
               rel="noopener noreferrer"
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--fill)] text-[var(--link)] hover:bg-[var(--fill-hover)]"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] bg-[var(--fill)] text-[var(--link)] hover:bg-[var(--fill-hover)] md:h-8 md:w-8 md:rounded-lg"
               title={t('copyLink')}
             >
               <ExternalLink className="h-3.5 w-3.5" />

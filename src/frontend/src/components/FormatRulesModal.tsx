@@ -227,7 +227,7 @@ export function FormatRulesModal({
             <button
               type="button"
               onClick={() => setEditingDraft(null)}
-              className="h-8 rounded-full bg-[var(--fill-button)] px-4 text-xs font-medium text-[var(--text)] hover:bg-[var(--fill-button-hover)]"
+              className="h-10 rounded-full bg-[var(--fill-button)] px-4 text-sm font-medium text-[var(--text)] hover:bg-[var(--fill-button-hover)] md:h-8 md:text-[13px]"
             >
               {t('cancel')}
             </button>
@@ -239,7 +239,7 @@ export function FormatRulesModal({
                 Boolean(draftDiagnostics && !draftDiagnostics.valid)
               }
               onClick={() => void handleCommitDraft()}
-              className="h-8 rounded-full bg-[var(--brand)] px-4 text-xs font-medium text-white tb-hover-primary disabled:opacity-50"
+              className="h-10 rounded-full bg-[var(--brand)] px-4 text-sm font-medium text-white tb-hover-primary disabled:opacity-50 md:h-8 md:text-[13px]"
             >
               {saving ? t('saving') : t('save')}
             </button>
@@ -248,7 +248,7 @@ export function FormatRulesModal({
           <button
             type="button"
             onClick={onClose}
-            className="h-8 rounded-full bg-[var(--fill-button)] px-4 text-xs font-medium text-[var(--text)] hover:bg-[var(--fill-button-hover)]"
+            className="h-10 rounded-full bg-[var(--fill-button)] px-4 text-sm font-medium text-[var(--text)] hover:bg-[var(--fill-button-hover)] md:h-8 md:text-[13px]"
           >
             {t('close')}
           </button>

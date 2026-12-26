@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import {
   Calendar,
   CheckSquare,
@@ -11,7 +12,11 @@ import {
   Type,
   UserRound,
 } from 'lucide-react'
-import { openDooTaskTask, openUserCardSafe } from '@/lib/dootask'
+import {
+  fetchDooTaskUserProfile,
+  openDooTaskTask,
+  openUserCardSafe,
+} from '@/lib/dootask'
 import { getOptionColorStyle } from '@/lib/format'
 import type { FieldType, MemberRef, OptionColor, TaskRef } from '@/lib/types'
 
@@ -81,7 +86,29 @@ export function MemberChip({
   member: MemberRef
   compact?: boolean
 }) {
+  const [hydratedImg, setHydratedImg] = useState<string | undefined>(
+    member.userimg,
+  )
+  const [imgFailed, setImgFailed] = useState(false)
+
+  useEffect(() => {
+    setHydratedImg(member.userimg)
+    setImgFailed(false)
+    if (member.userimg || !member.userid || member.userid <= 0) return
+    let cancelled = false
+    void fetchDooTaskUserProfile(member.userid).then((profile) => {
+      if (!cancelled && profile?.userimg) {
+        setHydratedImg(profile.userimg)
+      }
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [member.userid, member.userimg])
+
   const initial = (member.nickname || '?').slice(0, 1).toUpperCase()
+  const showAvatar = Boolean(hydratedImg) && !imgFailed
+
   return (
     <button
       type="button"
@@ -94,10 +121,11 @@ export function MemberChip({
       }`}
       title={member.nickname}
     >
-      {member.userimg ? (
+      {showAvatar ? (
         <img
-          src={member.userimg}
+          src={hydratedImg}
           alt={member.nickname}
+          onError={() => setImgFailed(true)}
           className="h-5 w-5 shrink-0 rounded-full object-cover"
         />
       ) : (

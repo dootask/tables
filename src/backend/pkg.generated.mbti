@@ -11,7 +11,7 @@ import {
 }
 
 // Values
-pub const APP_VERSION : String = "0.2.0"
+pub const APP_VERSION : String = "0.2.1"
 
 pub const AUTH_CACHE_TTL_MS : Int64 = 60_000
 

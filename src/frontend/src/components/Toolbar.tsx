@@ -179,14 +179,14 @@ export function Toolbar({
               >
                 <AppSelect
                   variant="compact"
-                  className="w-28 shrink-0"
+                  className="min-w-[7rem] shrink-0"
                   value={flt.field_id}
                   onValueChange={(v) => updateFilter(flt.id, { field_id: v })}
                   options={fieldOptions}
                 />
                 <AppSelect
                   variant="compact"
-                  className="w-24 shrink-0"
+                  className="min-w-[6.75rem] shrink-0"
                   value={flt.operator}
                   onValueChange={(v) =>
                     updateFilter(flt.id, { operator: v as FilterOperator })
@@ -196,7 +196,7 @@ export function Toolbar({
                 {!hideValue && (
                   <input
                     type="text"
-                    className="h-7 min-w-0 flex-1 rounded-lg bg-[var(--fill)] px-2 text-xs text-[var(--text)] outline-none focus:ring-1 focus:ring-[var(--brand)]"
+                    className="h-8 min-w-0 flex-1 rounded-lg bg-[var(--fill)] px-2 text-xs text-[var(--text)] outline-none focus:ring-1 focus:ring-[var(--brand)] md:h-7"
                     value={flt.value}
                     onChange={(e) =>
                       updateFilter(flt.id, { value: e.target.value })
@@ -207,7 +207,7 @@ export function Toolbar({
                 <button
                   type="button"
                   onClick={() => removeFilter(flt.id)}
-                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[var(--text-3)] hover:bg-[var(--danger-soft)] hover:text-[var(--danger-text)]"
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[var(--text-3)] hover:bg-[var(--danger-soft)] hover:text-[var(--danger-text)] md:h-7 md:w-7"
                 >
                   <X className="h-3.5 w-3.5" />
                 </button>
@@ -230,14 +230,14 @@ export function Toolbar({
 
   return (
     <div className="shrink-0 space-y-2 md:flex md:h-12 md:items-center md:space-y-0 md:border-b md:border-[var(--separator)] md:bg-[var(--block)] md:px-4">
-      <div className="flex w-full flex-wrap items-center justify-between gap-2 md:flex-nowrap">
-        {/* Left: Search + Desktop Filter/Group/Sort + Batch Delete */}
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 md:flex-nowrap">
-          <div className="relative flex-1 md:w-36 md:flex-none xl:w-44">
+      <div className="flex w-full flex-col gap-2 md:flex-row md:items-center md:justify-between">
+        {/* Left: Full-width search on mobile + Desktop Filter/Group/Fields/Format/Sort */}
+        <div className="flex min-w-0 flex-1 flex-col gap-2 md:flex-row md:items-center md:gap-1.5">
+          <div className="relative w-full md:w-36 md:flex-none xl:w-44">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--text-3)]" />
             <input
               type="text"
-              className="tb-input with-icon md:!h-7 md:!rounded-full md:!text-xs"
+              className="tb-input with-icon !h-9 md:!h-8 md:!rounded-full md:!text-xs"
               value={keyword}
               onChange={(e) => onKeywordChange(e.target.value)}
               placeholder={t('searchPlaceholder')}
@@ -253,32 +253,13 @@ export function Toolbar({
             )}
           </div>
 
-          {/* Mobile filter trigger */}
-          <button
-            type="button"
-            onClick={() => setMobileFiltersOpen((v) => !v)}
-            className={`inline-flex h-10 shrink-0 items-center gap-1 rounded-[10px] px-3 text-xs font-medium md:hidden ${
-              activeFilterCount > 0
-                ? 'bg-[var(--primary-soft)] text-[var(--primary-text)]'
-                : 'bg-[var(--block)] text-[var(--text)]'
-            }`}
-          >
-            <Filter className="h-3.5 w-3.5" />
-            <span>{t('filterBtn')}</span>
-            {activeFilterCount > 0 && (
-              <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--brand)] px-1 text-[10px] text-white">
-                {activeFilterCount}
-              </span>
-            )}
-          </button>
-
-          {/* Desktop multi-condition filter popover */}
+          {/* Desktop multi-condition filter popover + view controls */}
           <div className="hidden items-center gap-1.5 md:flex">
             <Popover.Root>
               <Popover.Trigger asChild>
                 <button
                   type="button"
-                  className={`inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2.5 text-xs font-medium transition ${
+                  className={`inline-flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2.5 text-xs font-medium transition ${
                     filters.length > 0
                       ? 'bg-[var(--primary-soft)] text-[var(--primary-text)] hover:bg-[var(--primary-soft-hover)]'
                       : 'bg-[var(--fill)] text-[var(--text-2)] hover:bg-[var(--fill-hover)] hover:text-[var(--text)]'
@@ -298,7 +279,7 @@ export function Toolbar({
                   align="start"
                   sideOffset={6}
                   collisionPadding={overlayCollisionPadding()}
-                  className="z-[85] w-[380px] rounded-2xl bg-[var(--overlay)] p-3.5 text-[var(--text)] animate-in fade-in-0 zoom-in-95 duration-150"
+                  className="z-[85] w-[390px] rounded-2xl bg-[var(--overlay)] p-3.5 text-[var(--text)] animate-in fade-in-0 zoom-in-95 duration-150"
                   style={{ boxShadow: 'var(--overlay-shadow)' }}
                 >
                   {filterEditorBody}
@@ -323,7 +304,7 @@ export function Toolbar({
               <Popover.Trigger asChild>
                 <button
                   type="button"
-                  className={`inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2.5 text-xs font-medium transition ${
+                  className={`inline-flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2.5 text-xs font-medium transition ${
                     hiddenFieldIds.length > 0
                       ? 'bg-[var(--primary-soft)] text-[var(--primary-text)] hover:bg-[var(--primary-soft-hover)]'
                       : 'bg-[var(--fill)] text-[var(--text-2)] hover:bg-[var(--fill-hover)] hover:text-[var(--text)]'
@@ -398,7 +379,7 @@ export function Toolbar({
             <button
               type="button"
               onClick={onOpenFormatRules}
-              className={`inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2.5 text-xs font-medium transition ${
+              className={`inline-flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2.5 text-xs font-medium transition ${
                 activeFormatRulesCount > 0
                   ? 'bg-[var(--primary-soft)] text-[var(--primary-text)] hover:bg-[var(--primary-soft-hover)]'
                   : 'bg-[var(--fill)] text-[var(--text-2)] hover:bg-[var(--fill-hover)] hover:text-[var(--text)]'
@@ -417,7 +398,7 @@ export function Toolbar({
               <button
                 type="button"
                 onClick={() => onSortsChange([])}
-                className="inline-flex h-7 items-center gap-1 rounded-full bg-[var(--primary-soft)] px-2.5 text-xs font-medium text-[var(--primary-text)] hover:bg-[var(--primary-soft-hover)]"
+                className="inline-flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-[var(--primary-soft)] px-2.5 text-xs font-medium text-[var(--primary-text)] hover:bg-[var(--primary-soft-hover)]"
                 title={t('clearSort')}
               >
                 {sorts[0].direction === 'asc' ? (
@@ -436,7 +417,7 @@ export function Toolbar({
               <button
                 type="button"
                 onClick={onBatchDelete}
-                className="inline-flex h-7 items-center gap-1 rounded-full bg-[var(--danger-soft)] px-3 text-xs font-medium text-[var(--danger-text)] transition hover:opacity-85"
+                className="inline-flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-[var(--danger-soft)] px-3 text-xs font-medium text-[var(--danger-text)] transition hover:opacity-85"
               >
                 <Trash2 className="h-3 w-3" />
                 <span>
@@ -447,10 +428,29 @@ export function Toolbar({
           </div>
         </div>
 
-        {/* Right: Sync badge + AI Analyze / Import / Export / Share */}
-        <div className="flex shrink-0 items-center gap-1.5">
+        {/* Right (and Mobile Row 2): Mobile Filter + Sync badge + AI / Import / Export / Share */}
+        <div className="flex flex-wrap items-center gap-2 md:shrink-0 md:flex-nowrap md:gap-1.5">
+          {/* Mobile filter trigger (equal height h-9 with action buttons) */}
+          <button
+            type="button"
+            onClick={() => setMobileFiltersOpen((v) => !v)}
+            className={`inline-flex h-9 shrink-0 items-center gap-1 whitespace-nowrap rounded-[10px] px-3 text-xs font-medium md:hidden ${
+              activeFilterCount > 0
+                ? 'bg-[var(--primary-soft)] text-[var(--primary-text)]'
+                : 'bg-[var(--block)] text-[var(--text)]'
+            }`}
+          >
+            <Filter className="h-3.5 w-3.5" />
+            <span>{t('filterBtn')}</span>
+            {activeFilterCount > 0 && (
+              <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--brand)] px-1 text-[10px] text-white">
+                {activeFilterCount}
+              </span>
+            )}
+          </button>
+
           <span
-            className="hidden items-center gap-1.5 rounded-full bg-[var(--fill-subtle)] px-2.5 py-1 text-[11px] text-[var(--text-3)] xl:inline-flex"
+            className="hidden h-8 items-center gap-1.5 rounded-full bg-[var(--fill-subtle)] px-2.5 text-[11px] text-[var(--text-3)] xl:inline-flex"
             title={sseConnected ? t('liveSynced') : t('syncOffline')}
           >
             <span
@@ -468,44 +468,42 @@ export function Toolbar({
           <button
             type="button"
             onClick={onAIAnalyze}
-            className="inline-flex h-9 shrink-0 items-center gap-1 whitespace-nowrap rounded-[10px] bg-[var(--block)] px-2.5 text-xs font-medium text-[var(--primary-text)] tb-hover-block md:h-7 md:rounded-full md:bg-[var(--primary-soft)] md:px-2.5 md:hover:bg-[var(--primary-soft-hover)]"
+            className="inline-flex h-9 shrink-0 items-center gap-1 whitespace-nowrap rounded-[10px] bg-[var(--block)] px-2.5 text-xs font-medium text-[var(--primary-text)] tb-hover-block md:h-8 md:rounded-full md:bg-[var(--primary-soft)] md:px-2.5 md:hover:bg-[var(--primary-soft-hover)]"
             title={t('aiAnalyze')}
           >
             <Sparkles className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">{t('aiAnalyze')}</span>
+            <span>{t('aiAnalyze')}</span>
           </button>
 
           <button
             type="button"
             onClick={onOpenImport}
-            className="inline-flex h-9 shrink-0 items-center gap-1 whitespace-nowrap rounded-[10px] bg-[var(--block)] px-2.5 text-xs font-medium text-[var(--text)] tb-hover-block md:h-7 md:rounded-full md:bg-[var(--fill)] md:px-2.5 md:hover:bg-[var(--fill-hover)]"
+            className="inline-flex h-9 shrink-0 items-center gap-1 whitespace-nowrap rounded-[10px] bg-[var(--block)] px-2.5 text-xs font-medium text-[var(--text)] tb-hover-block md:h-8 md:rounded-full md:bg-[var(--fill)] md:px-2.5 md:hover:bg-[var(--fill-hover)]"
             title={t('importData')}
           >
             <Upload className="h-3.5 w-3.5 text-[var(--text-2)]" />
-            <span className="hidden sm:inline">{t('importData')}</span>
+            <span>{t('importData')}</span>
           </button>
 
           <button
             type="button"
             disabled={exporting}
             onClick={onExportXlsx}
-            className="inline-flex h-9 shrink-0 items-center gap-1 whitespace-nowrap rounded-[10px] bg-[var(--block)] px-2.5 text-xs font-medium text-[var(--text)] tb-hover-block disabled:opacity-50 md:h-7 md:rounded-full md:bg-[var(--fill)] md:px-2.5 md:hover:bg-[var(--fill-hover)]"
+            className="inline-flex h-9 shrink-0 items-center gap-1 whitespace-nowrap rounded-[10px] bg-[var(--block)] px-2.5 text-xs font-medium text-[var(--text)] tb-hover-block disabled:opacity-50 md:h-8 md:rounded-full md:bg-[var(--fill)] md:px-2.5 md:hover:bg-[var(--fill-hover)]"
             title={t('exportXlsx')}
           >
             <Download className="h-3.5 w-3.5 text-[var(--text-2)]" />
-            <span className="hidden sm:inline">
-              {exporting ? t('exporting') : t('exportXlsx')}
-            </span>
+            <span>{exporting ? t('exporting') : t('exportXlsx')}</span>
           </button>
 
           <button
             type="button"
             onClick={onOpenShare}
-            className="inline-flex h-9 shrink-0 items-center gap-1 whitespace-nowrap rounded-[10px] bg-[var(--block)] px-2.5 text-xs font-medium text-[var(--text)] tb-hover-block md:h-7 md:rounded-full md:bg-[var(--fill)] md:px-2.5 md:hover:bg-[var(--fill-hover)]"
+            className="inline-flex h-9 shrink-0 items-center gap-1 whitespace-nowrap rounded-[10px] bg-[var(--block)] px-2.5 text-xs font-medium text-[var(--text)] tb-hover-block md:h-8 md:rounded-full md:bg-[var(--fill)] md:px-2.5 md:hover:bg-[var(--fill-hover)]"
             title={t('shareModalTitle')}
           >
             <Send className="h-3.5 w-3.5 text-[var(--primary-text)]" />
-            <span className="hidden sm:inline">{t('shareModalTitle')}</span>
+            <span>{t('shareBtn')}</span>
           </button>
         </div>
       </div>
