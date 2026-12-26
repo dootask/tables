@@ -1005,16 +1005,7 @@ export function App() {
       />
 
       {/* Transparent, borderless immersive topbar aligned with DooTask capsule */}
-      <header
-        className="flex shrink-0 items-center gap-2.5 bg-transparent pl-4 md:gap-3 md:pl-6"
-        style={{
-          paddingTop: 'var(--capsule-top, 12px)',
-          paddingBottom: '12px',
-          paddingRight: 'var(--capsule-inset, 24px)',
-          minHeight:
-            'calc(var(--capsule-top, 12px) + var(--capsule-height, 30px) + 12px)',
-        }}
-      >
+      <header className="tb-app-header gap-2.5 md:gap-3">
         <div className="flex min-w-0 flex-1 items-center gap-2.5 md:gap-3">
           {/* Sidebar toggle (desktop collapses left sidebar; mobile opens drawer) */}
           <button
@@ -1093,7 +1084,7 @@ export function App() {
       </header>
 
       {/* Mobile compact segmented pill bar (transparent, borderless) */}
-      <div className="bg-transparent px-4 pb-1.5 md:hidden">
+      <div className="shrink-0 bg-transparent px-4 pt-0 pb-3 md:hidden">
         <div className="flex items-center gap-0.5 rounded-xl border border-border/40 bg-muted/80 p-0.5">
           {tabs.map((item) => {
             const active = activeTab === item.id
@@ -1116,7 +1107,7 @@ export function App() {
       </div>
 
       {/* Main Content Area: Symmetrical outer padding + unified desktop workspace card */}
-      <div className="flex min-h-0 flex-1 overflow-hidden px-4 pb-4 pt-0.5 md:px-6 md:pb-6">
+      <main className="flex min-h-0 flex-1 overflow-hidden px-4 pt-0 pb-4 md:px-6 md:pt-4 md:pb-6">
         <div
           className={`flex min-h-0 min-w-0 flex-1 overflow-hidden ${
             activeTab === 'templates'
@@ -1157,7 +1148,7 @@ export function App() {
             onAICreateTable={handleAICreateTable}
           />
 
-          <main className="flex min-h-0 min-w-0 flex-1 flex-col gap-2.5 overflow-hidden md:gap-0">
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2.5 overflow-hidden md:gap-0">
             {activeTab === 'templates' ? (
               <TemplatesView
                 templates={templates}
@@ -1365,9 +1356,9 @@ export function App() {
                 )}
               </>
             )}
-          </main>
+          </div>
         </div>
-      </div>
+      </main>
 
       {/* Record Create & Detail Right Slide-Over Drawer */}
       <RecordDetailDrawer
