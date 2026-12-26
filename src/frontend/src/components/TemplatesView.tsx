@@ -96,7 +96,7 @@ export function TemplatesView({
           return (
             <div
               key={tpl.id}
-              className="flex flex-col justify-between gap-4 rounded-2xl bg-[var(--block)] p-4 transition tb-hover-block"
+              className="flex flex-col justify-between gap-4 rounded-2xl bg-[var(--block)] p-4 transition tb-card-hover"
             >
               <div className="space-y-3">
                 <div className="flex items-start gap-3">

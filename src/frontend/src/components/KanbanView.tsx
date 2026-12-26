@@ -410,7 +410,7 @@ function KanbanCardBody({
   return (
     <div
       onClick={onOpen}
-      className="group cursor-pointer space-y-2 rounded-xl bg-[var(--block)] p-3 shadow-xs transition tb-hover-block"
+      className="group cursor-pointer space-y-2 rounded-xl bg-[var(--block)] p-3 shadow-xs transition tb-card-hover"
     >
       <div className="flex items-start gap-1.5">
         <button
