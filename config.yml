@@ -2,8 +2,8 @@ name:
   en: Tables
   zh: 多维表格
 description:
-  en: Lightweight multi-dimensional business tables powered by a MoonBit Native backend and isomorphic Wasm/Native formula engine, with Kanban view, Excel import/export, and DooTask task linkage.
-  zh: 基于 MoonBit Native 后端与前后端同构 Wasm/Native 公式引擎打造的轻量多维表格，支持 10 类字段与 45+ 公式函数、表格与看板双视图、Excel 导入导出及 DooTask 任务联动。
+  en: Flexible multi-view table workspace with grid, kanban, and gallery views, rich fields, sharing, and Excel sync.
+  zh: 灵活的多维数据表格，支持表格看板画廊多视图、丰富字段及表格导入导出。
 author: kuaifan
 website: https://www.dootask.com/
 github: https://github.com/dootask/tables
