@@ -346,8 +346,22 @@ pub async fn AppState::handle_request(
   if !pathname.has_prefix("/api/") && pathname != "/api" {
     drain_body(body_reader)
     match req.meth {
-      @http.Get => serve_static(self.config.static_dir, pathname, false, conn)
-      @http.Head => serve_static(self.config.static_dir, pathname, true, conn)
+      @http.Get =>
+        serve_static_with_headers(
+          self.config.static_dir,
+          pathname,
+          false,
+          req.headers,
+          conn,
+        )
+      @http.Head =>
+        serve_static_with_headers(
+          self.config.static_dir,
+          pathname,
+          true,
+          req.headers,
+          conn,
+        )
       _ => send_json(conn, 405, err_envelope("METHOD_NOT_ALLOWED", "Method not allowed"))
     }
     return

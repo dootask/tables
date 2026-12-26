@@ -112,6 +112,20 @@ test "base64 decode, url decode, admin id parsing, and path safety" {
 }
 
 ///|
+test "accepts_encoding parsing respects case and ;q=0" {
+  assert_true(@tables_server.accepts_encoding("gzip, deflate, br", "br"))
+  assert_true(@tables_server.accepts_encoding("gzip, deflate, br", "gzip"))
+  assert_true(@tables_server.accepts_encoding("BR, GZIP", "br"))
+  assert_true(@tables_server.accepts_encoding("br;q=1.0, gzip;q=0.5", "br"))
+  assert_true(@tables_server.accepts_encoding("br;q=0, gzip;q=0.8", "gzip"))
+  assert_false(@tables_server.accepts_encoding("br;q=0, gzip;q=0.8", "br"))
+  assert_false(@tables_server.accepts_encoding("br;q=0.000", "br"))
+  assert_false(@tables_server.accepts_encoding("gzip, deflate", "br"))
+  assert_false(@tables_server.accepts_encoding("", "br"))
+  assert_false(@tables_server.accepts_encoding("gzip, br", ""))
+}
+
+///|
 async test "sqlite WAL migrations, auto-seeding, and skip_seed flag" {
   let tmp = @fs.tmpdir(prefix="tables_seed_")
   defer @fs.rmdir(tmp, recursive=true, allow_missing=true)
@@ -392,13 +406,38 @@ async test "full HTTP loopback: auth, CRUD, formulas, exports, DooTask proxy, SS
     create_mode=@fs.CreateOrTruncate,
   )
   @fs.write_file(
+    "\{static_dir}/index.html.br",
+    b"FAKE_BR_INDEX_HTML",
+    create_mode=@fs.CreateOrTruncate,
+  )
+  @fs.write_file(
+    "\{static_dir}/index.html.gz",
+    b"\x1f\x8b\x08\x00\x00\x00\x00\x00\x00\x03\xb3\x51\x4c\xc9\x4f\x2e\xa9\x2c\x48\x55\xc8\x28\xc9\xcd\xb1\xb3\x49\xc9\x2c\x53\xc8\x4c\xb1\x55\x2f\xca\xcf\x2f\x51\xb7\x0b\x49\x4c\xca\x49\x2d\x56\x08\x0e\x70\xb4\xd1\x4f\xc9\x2c\xb3\x03\x00\x78\x41\xfd\xac\x2e\x00\x00\x00",
+    create_mode=@fs.CreateOrTruncate,
+  )
+  @fs.write_file(
     "\{static_dir}/assets/app.js",
     "console.log('tables');",
     create_mode=@fs.CreateOrTruncate,
   )
   @fs.write_file(
+    "\{static_dir}/assets/app.js.br",
+    b"FAKE_BR_APP_JS",
+    create_mode=@fs.CreateOrTruncate,
+  )
+  @fs.write_file(
+    "\{static_dir}/assets/app.js.gz",
+    b"\x1f\x8b\x08\x00\x00\x00\x00\x00\x00\x03\x4b\xce\xcf\x2b\xce\xcf\x49\xd5\xcb\xc9\x4f\xd7\x50\x2f\x49\x4c\xca\x49\x2d\x56\xd7\xb4\x06\x00\x7c\x60\x86\xb0\x16\x00\x00\x00",
+    create_mode=@fs.CreateOrTruncate,
+  )
+  @fs.write_file(
     "\{static_dir}/assets/engine.wasm",
     b"\x00asm\x01\x00\x00\x00",
+    create_mode=@fs.CreateOrTruncate,
+  )
+  @fs.write_file(
+    "\{static_dir}/assets/engine.wasm.br",
+    b"FAKE_BR_WASM",
     create_mode=@fs.CreateOrTruncate,
   )
 
@@ -472,7 +511,7 @@ async test "full HTTP loopback: auth, CRUD, formulas, exports, DooTask proxy, SS
     let h_json = @json.parse(h_body.text())
     let h_data = json_get_obj(h_json, "data")
     assert_eq(json_get_str(h_data, "engine"), "moonbit-native")
-    assert_eq(json_get_str(h_data, "version"), "0.2.1")
+    assert_eq(json_get_str(h_data, "version"), "0.2.2")
 
     // B. Auth required -> 401 when missing or invalid
     let (u_resp, _) = @http.get("\{base}/api/ping")
@@ -489,7 +528,7 @@ async test "full HTTP loopback: auth, CRUD, formulas, exports, DooTask proxy, SS
     let (p_resp, p_body) = @http.get("\{base}/api/ping", headers=hdr)
     assert_eq(p_resp.code, 200)
     let p_data = json_get_obj(@json.parse(p_body.text()), "data")
-    assert_eq(json_get_str(p_data, "version"), "0.2.1")
+    assert_eq(json_get_str(p_data, "version"), "0.2.2")
     assert_eq(json_get_num(p_data, "formula_functions"), 50.0)
     let p_user = match p_data.get("user") {
       Some(Object(u)) => u
@@ -711,6 +750,106 @@ async test "full HTTP loopback: auth, CRUD, formulas, exports, DooTask proxy, SS
 
     let (trav_resp, _) = @http.get("\{base}/%2e%2e/etc/passwd")
     assert_eq(trav_resp.code, 400)
+
+    // J2. Pre-compressed .br / .gz negotiation, ;q=0 handling, Vary, Content-Type preservation
+    let br_hdr : Map[@http.CaseInsensitiveString, String] = Map([])
+    br_hdr[@http.CaseInsensitiveString("Accept-Encoding")] = "gzip, deflate, br"
+    let (js_br_resp, js_br_body) = @http.get(
+      "\{base}/assets/app.js",
+      headers=br_hdr,
+    )
+    assert_eq(js_br_resp.code, 200)
+    assert_eq(
+      js_br_resp.headers.get(@http.CaseInsensitiveString("Content-Encoding")),
+      Some("br"),
+    )
+    assert_eq(
+      js_br_resp.headers.get(@http.CaseInsensitiveString("Vary")),
+      Some("Accept-Encoding"),
+    )
+    assert_eq(
+      js_br_resp.headers.get(@http.CaseInsensitiveString("Content-Type")),
+      Some("application/javascript; charset=utf-8"),
+    )
+    assert_eq(js_br_body.binary(), b"FAKE_BR_APP_JS")
+
+    // Prefer gzip when br is explicitly rejected via ;q=0
+    let gz_hdr : Map[@http.CaseInsensitiveString, String] = Map([])
+    gz_hdr[@http.CaseInsensitiveString("Accept-Encoding")] = "br;q=0, gzip;q=0.8"
+    let (js_gz_resp, js_gz_body) = @http.get(
+      "\{base}/assets/app.js",
+      headers=gz_hdr,
+    )
+    assert_eq(js_gz_resp.code, 200)
+    assert_eq(
+      js_gz_resp.headers.get(@http.CaseInsensitiveString("Content-Encoding")),
+      Some("gzip"),
+    )
+    assert_eq(
+      js_gz_resp.headers.get(@http.CaseInsensitiveString("Vary")),
+      Some("Accept-Encoding"),
+    )
+    assert_eq(
+      js_gz_resp.headers.get(@http.CaseInsensitiveString("Content-Type")),
+      Some("application/javascript; charset=utf-8"),
+    )
+    assert_eq(
+      js_gz_body.binary(),
+      b"\x1f\x8b\x08\x00\x00\x00\x00\x00\x00\x03\x4b\xce\xcf\x2b\xce\xcf\x49\xd5\xcb\xc9\x4f\xd7\x50\x2f\x49\x4c\xca\x49\x2d\x56\xd7\xb4\x06\x00\x7c\x60\x86\xb0\x16\x00\x00\x00",
+    )
+
+    // Both br and gzip rejected -> raw uncompressed file, Vary still set, no Content-Encoding
+    let none_hdr : Map[@http.CaseInsensitiveString, String] = Map([])
+    none_hdr[@http.CaseInsensitiveString("Accept-Encoding")] = "br;q=0, gzip;q=0.0"
+    let (js_raw_resp, js_raw_body) = @http.get(
+      "\{base}/assets/app.js",
+      headers=none_hdr,
+    )
+    assert_eq(js_raw_resp.code, 200)
+    assert_eq(
+      js_raw_resp.headers.get(@http.CaseInsensitiveString("Content-Encoding")),
+      None,
+    )
+    assert_eq(
+      js_raw_resp.headers.get(@http.CaseInsensitiveString("Vary")),
+      Some("Accept-Encoding"),
+    )
+    assert_eq(js_raw_body.text(), "console.log('tables');")
+
+    // SPA fallback & wasm also negotiate .br and preserve MIME
+    let (spa_br_resp, spa_br_body) = @http.get(
+      "\{base}/s/share_tok_123",
+      headers=br_hdr,
+    )
+    assert_eq(spa_br_resp.code, 200)
+    assert_eq(
+      spa_br_resp.headers.get(@http.CaseInsensitiveString("Content-Encoding")),
+      Some("br"),
+    )
+    assert_eq(
+      spa_br_resp.headers.get(@http.CaseInsensitiveString("Content-Type")),
+      Some("text/html; charset=utf-8"),
+    )
+    assert_eq(
+      spa_br_resp.headers.get(@http.CaseInsensitiveString("Cache-Control")),
+      Some("no-cache"),
+    )
+    assert_eq(spa_br_body.binary(), b"FAKE_BR_INDEX_HTML")
+
+    let (wasm_br_resp, wasm_br_body) = @http.get(
+      "\{base}/assets/engine.wasm",
+      headers=br_hdr,
+    )
+    assert_eq(wasm_br_resp.code, 200)
+    assert_eq(
+      wasm_br_resp.headers.get(@http.CaseInsensitiveString("Content-Encoding")),
+      Some("br"),
+    )
+    assert_eq(
+      wasm_br_resp.headers.get(@http.CaseInsensitiveString("Content-Type")),
+      Some("application/wasm"),
+    )
+    assert_eq(wasm_br_body.binary(), b"FAKE_BR_WASM")
 
     // K. Additional CRUD endpoints over HTTP: batch records, batch-delete, workbook/table/field PATCH & DELETE
     let (br_resp, br_body) = @http.post(

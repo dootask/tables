@@ -1,4 +1,4 @@
-import { getAppTokenSafe } from '@/lib/dootask'
+import { getAppTokenSafe, invalidateAppTokenCache } from '@/lib/dootask'
 import type {
   ApiEnvelope,
   CellValue,
@@ -48,8 +48,9 @@ async function request<T>(
     method?: string
     body?: unknown
   } = {},
+  isRetry = false,
 ): Promise<T> {
-  const token = await getAppTokenSafe()
+  const token = await getAppTokenSafe(isRetry)
   const headers: Record<string, string> = {
     Accept: 'application/json',
   }
@@ -65,6 +66,11 @@ async function request<T>(
     headers,
     body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
   })
+
+  if (res.status === 401 && !isRetry && token) {
+    invalidateAppTokenCache()
+    return request<T>(path, options, true)
+  }
 
   let payload: ApiEnvelope<T> | null = null
   try {

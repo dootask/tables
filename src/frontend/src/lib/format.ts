@@ -6,6 +6,8 @@ import {
 import type {
   CellValue,
   Field,
+  FieldConfig,
+  FieldType,
   FilterCondition,
   FormatRule,
   FormatRuleStyle,
@@ -591,4 +593,68 @@ export function buildTableShareSummary(
   }
 
   return lines.join('\n')
+}
+
+export function coerceImportedCell(
+  raw: unknown,
+  type: FieldType,
+  config?: FieldConfig,
+): CellValue {
+  if (raw === null || raw === undefined || raw === '') {
+    if (type === 'checkbox') return false
+    if (type === 'number') return null
+    if (type === 'multi_select') return []
+    return ''
+  }
+
+  switch (type) {
+    case 'number': {
+      if (typeof raw === 'number') return raw
+      const s = String(raw).trim()
+      const isPct = s.endsWith('%')
+      const num = Number(s.replace(/[¥￥$,%\s]/g, ''))
+      if (!Number.isFinite(num)) return null
+      return isPct && config?.format === 'percent' ? num / 100 : num
+    }
+    case 'checkbox': {
+      if (typeof raw === 'boolean') return raw
+      const s = String(raw).trim().toLowerCase()
+      return ['true', '是', 'yes', '1', '✓'].includes(s)
+    }
+    case 'date': {
+      if (raw instanceof Date && !Number.isNaN(raw.getTime())) {
+        return raw.toISOString().slice(0, 10)
+      }
+      return String(raw).trim().replace(/\//g, '-').slice(0, 10)
+    }
+    case 'select': {
+      const s = String(raw).trim()
+      const opt = config?.options?.find((o) => o.label === s || o.id === s)
+      return opt ? opt.id : s
+    }
+    case 'multi_select': {
+      return String(raw)
+        .split(/[,，、;；]/)
+        .map((s) => s.trim())
+        .filter(Boolean)
+        .map((token) => {
+          const opt = config?.options?.find(
+            (o) =>
+              o.label === token ||
+              o.id === token ||
+              o.label.toLowerCase() === token.toLowerCase(),
+          )
+          return opt ? opt.id : token
+        })
+    }
+    case 'image': {
+      const urls = String(raw)
+        .split(/[\n,，]+/)
+        .map((s) => s.trim())
+        .filter((s) => /^https?:\/\//i.test(s) || s.startsWith('/'))
+      return urls.map((url) => ({ url }))
+    }
+    default:
+      return String(raw).trim()
+  }
 }

@@ -33,8 +33,8 @@ import {
   OptionPill,
 } from '@/components/ui/Badge'
 import { previewDooTaskImages } from '@/lib/dootask'
-import { coerceImportedCell } from '@/lib/excel'
 import {
+  coerceImportedCell,
   computeSummaryValue,
   evaluateFormatRulesForRecord,
   getDisplayText,

@@ -18,7 +18,6 @@ import {
 } from '@/components/ui/Badge'
 import { ApiError, fetchPublicTableApi } from '@/lib/api'
 import { applyDocumentTheme } from '@/lib/dootask'
-import { exportTableToXlsxDirect } from '@/lib/excel'
 import {
   evaluateFormatRulesForRecord,
   filterAndSortRecords,
@@ -380,13 +379,15 @@ export function PublicTablePage({ token }: PublicTablePageProps) {
             {share.allow_export && (
               <button
                 type="button"
-                onClick={() =>
-                  exportTableToXlsxDirect(
-                    table.name,
-                    visibleFields,
-                    filteredRecords,
+                onClick={() => {
+                  void import('@/lib/excel').then(({ exportTableToXlsxDirect }) =>
+                    exportTableToXlsxDirect(
+                      table.name,
+                      visibleFields,
+                      filteredRecords,
+                    ),
                   )
-                }
+                }}
                 className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-[var(--brand)] px-3.5 text-xs font-medium text-white tb-hover-primary md:h-8"
               >
                 <Download className="h-3.5 w-3.5" />

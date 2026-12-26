@@ -3,7 +3,9 @@ fn mime_for_path(path : String) -> String {
   let lower = path.to_lower()
   if lower.has_suffix(".html") || lower.has_suffix(".htm") {
     "text/html; charset=utf-8"
-  } else if lower.has_suffix(".js") || lower.has_suffix(".mjs") {
+  } else if lower.has_suffix(".js") ||
+    lower.has_suffix(".mjs") ||
+    lower.has_suffix(".cjs") {
     "application/javascript; charset=utf-8"
   } else if lower.has_suffix(".css") {
     "text/css; charset=utf-8"
@@ -19,9 +21,11 @@ fn mime_for_path(path : String) -> String {
     "image/gif"
   } else if lower.has_suffix(".webp") {
     "image/webp"
+  } else if lower.has_suffix(".avif") {
+    "image/avif"
   } else if lower.has_suffix(".ico") {
     "image/x-icon"
-  } else if lower.has_suffix(".json") {
+  } else if lower.has_suffix(".json") || lower.has_suffix(".map") {
     "application/json; charset=utf-8"
   } else if lower.has_suffix(".woff2") {
     "font/woff2"
@@ -29,27 +33,48 @@ fn mime_for_path(path : String) -> String {
     "font/woff"
   } else if lower.has_suffix(".ttf") {
     "font/ttf"
+  } else if lower.has_suffix(".otf") {
+    "font/otf"
+  } else if lower.has_suffix(".eot") {
+    "application/vnd.ms-fontobject"
   } else if lower.has_suffix(".txt") {
     "text/plain; charset=utf-8"
-  } else if lower.has_suffix(".map") {
-    "application/json; charset=utf-8"
+  } else if lower.has_suffix(".csv") {
+    "text/csv; charset=utf-8"
+  } else if lower.has_suffix(".xml") {
+    "application/xml; charset=utf-8"
+  } else if lower.has_suffix(".pdf") {
+    "application/pdf"
+  } else if lower.has_suffix(".xlsx") {
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
   } else {
     "application/octet-stream"
   }
 }
 
 ///|
-/// Check for path traversal attempts (`..`, backslash, NUL byte).
+fn has_traversal_chars(s : String) -> Bool {
+  if s.contains("\\") || s.contains("\u{0000}") {
+    return true
+  }
+  for seg in s.split("/") {
+    if seg.to_owned() == ".." {
+      return true
+    }
+  }
+  false
+}
+
+///|
+/// Check for path traversal attempts (`..`, backslash `\`, NUL byte `\0`),
+/// inspecting both raw and percent-decoded forms.
 pub fn is_safe_relative_path(raw_path : String) -> Bool {
-  let decoded = url_decode(raw_path)
-  if decoded.contains("\\") || decoded.contains("\u{0000}") {
+  if has_traversal_chars(raw_path) {
     return false
   }
-  for seg in decoded.split("/") {
-    let s = seg.to_owned()
-    if s == ".." {
-      return false
-    }
+  let decoded = url_decode(raw_path)
+  if has_traversal_chars(decoded) {
+    return false
   }
   true
 }
@@ -87,12 +112,92 @@ async fn is_regular_file(path : String) -> Bool {
 }
 
 ///|
-/// Serve a static asset from `static_dir`, or SPA fallback to `index.html`.
+fn is_compressible_path(path : String) -> Bool {
+  let lower = path.to_lower()
+  lower.has_suffix(".html") ||
+  lower.has_suffix(".htm") ||
+  lower.has_suffix(".js") ||
+  lower.has_suffix(".mjs") ||
+  lower.has_suffix(".cjs") ||
+  lower.has_suffix(".css") ||
+  lower.has_suffix(".svg") ||
+  lower.has_suffix(".json") ||
+  lower.has_suffix(".wasm") ||
+  lower.has_suffix(".txt") ||
+  lower.has_suffix(".xml") ||
+  lower.has_suffix(".csv") ||
+  lower.has_suffix(".map")
+}
+
+///|
+fn is_zero_qvalue(q : String) -> Bool {
+  let trimmed = q.trim().to_owned()
+  if trimmed == "" {
+    return false
+  }
+  let mut has_digit = false
+  for ch in trimmed {
+    if ch == '0' || ch == '.' {
+      if ch == '0' {
+        has_digit = true
+      }
+    } else {
+      return false
+    }
+  }
+  has_digit
+}
+
+///|
+/// Check whether an `Accept-Encoding` header allows `target` (e.g. `"br"` or `"gzip"`),
+/// respecting `;q=0` exclusions.
+pub fn accepts_encoding(accept_encoding : String, target : String) -> Bool {
+  let want = target.trim().to_owned().to_lower()
+  if want == "" || accept_encoding.trim().to_owned() == "" {
+    return false
+  }
+  for part in accept_encoding.split(",") {
+    let raw = part.to_owned().trim().to_owned()
+    if raw == "" {
+      continue
+    }
+    let segs : Array[String] = []
+    for s in raw.split(";") {
+      segs.push(s.to_owned().trim().to_owned())
+    }
+    if segs.length() == 0 {
+      continue
+    }
+    if segs[0].to_lower() != want {
+      continue
+    }
+    let mut disallowed = false
+    for i = 1; i < segs.length(); i = i + 1 {
+      let param = segs[i].to_lower()
+      if param.has_prefix("q=") {
+        let qval = param[2:].to_owned()
+        if is_zero_qvalue(qval) {
+          disallowed = true
+        }
+      }
+    }
+    if !disallowed {
+      return true
+    }
+  }
+  false
+}
+
+///|
+/// Serve a static asset from `static_dir`, with path traversal protection,
+/// immutable caching for `assets/*`, automatic pre-compressed `.br` / `.gz`
+/// negotiation when `accept_encoding` is supplied, and SPA fallback to `index.html`.
 pub async fn serve_static(
   static_dir : String,
   pathname : String,
   is_head : Bool,
   conn : @http.ServerConnection,
+  accept_encoding~ : String = "",
 ) -> Unit {
   if !is_safe_relative_path(pathname) {
     let headers : Map[@http.CaseInsensitiveString, String] = Map([])
@@ -145,7 +250,21 @@ pub async fn serve_static(
       conn.end_response()
     }
     Some(file_path) => {
-      let data = @fs.read_file(file_path) catch {
+      let headers : Map[@http.CaseInsensitiveString, String] = Map([])
+      let mut read_path = file_path
+      if is_compressible_path(file_path) {
+        headers[@http.CaseInsensitiveString("Vary")] = "Accept-Encoding"
+        if accepts_encoding(accept_encoding, "br") &&
+          is_regular_file(file_path + ".br") {
+          read_path = file_path + ".br"
+          headers[@http.CaseInsensitiveString("Content-Encoding")] = "br"
+        } else if accepts_encoding(accept_encoding, "gzip") &&
+          is_regular_file(file_path + ".gz") {
+          read_path = file_path + ".gz"
+          headers[@http.CaseInsensitiveString("Content-Encoding")] = "gzip"
+        }
+      }
+      let data = @fs.read_file(read_path) catch {
         _ => {
           conn.send_response(500, "Internal Server Error")
           conn.end_response()
@@ -153,7 +272,6 @@ pub async fn serve_static(
         }
       }
       let bytes = data.binary()
-      let headers : Map[@http.CaseInsensitiveString, String] = Map([])
       headers[@http.CaseInsensitiveString("Content-Type")] = mime_for_path(
         file_path,
       )
@@ -172,4 +290,25 @@ pub async fn serve_static(
       conn.end_response()
     }
   }
+}
+
+///|
+/// Convenience wrapper over `serve_static` that extracts `Accept-Encoding` from HTTP request headers.
+pub async fn serve_static_with_headers(
+  static_dir : String,
+  pathname : String,
+  is_head : Bool,
+  req_headers : Map[@http.CaseInsensitiveString, String],
+  conn : @http.ServerConnection,
+) -> Unit {
+  let accept_encoding = req_headers
+    .get(@http.CaseInsensitiveString("Accept-Encoding"))
+    .unwrap_or("")
+  serve_static(
+    static_dir,
+    pathname,
+    is_head,
+    conn,
+    accept_encoding~,
+  )
 }

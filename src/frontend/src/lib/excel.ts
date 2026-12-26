@@ -1,15 +1,20 @@
-import * as XLSX from 'xlsx'
 import { uploadExportApi } from '@/lib/api'
 import { downloadDooTaskFile } from '@/lib/dootask'
 import { getDisplayText, OPTION_COLORS } from '@/lib/format'
 import type {
-  CellValue,
   Field,
   FieldConfig,
   FieldType,
   SelectOptionItem,
   TableRecord,
 } from '@/lib/types'
+
+let xlsxModulePromise: Promise<typeof import('xlsx')> | null = null
+
+function loadXlsx(): Promise<typeof import('xlsx')> {
+  xlsxModulePromise ??= import('xlsx')
+  return xlsxModulePromise
+}
 
 export interface ParsedImportColumn {
   name: string
@@ -104,7 +109,7 @@ function detectColumnType(values: unknown[]): {
 export async function parseSpreadsheetFile(
   file: File,
 ): Promise<ParsedImportData> {
-  const buf = await file.arrayBuffer()
+  const [XLSX, buf] = await Promise.all([loadXlsx(), file.arrayBuffer()])
   const wb = XLSX.read(buf, { type: 'array', cellDates: true })
   const sheetName = wb.SheetNames[0]
   if (!sheetName) {
@@ -165,70 +170,6 @@ export async function parseSpreadsheetFile(
   }
 }
 
-export function coerceImportedCell(
-  raw: unknown,
-  type: FieldType,
-  config?: FieldConfig,
-): CellValue {
-  if (raw === null || raw === undefined || raw === '') {
-    if (type === 'checkbox') return false
-    if (type === 'number') return null
-    if (type === 'multi_select') return []
-    return ''
-  }
-
-  switch (type) {
-    case 'number': {
-      if (typeof raw === 'number') return raw
-      const s = String(raw).trim()
-      const isPct = s.endsWith('%')
-      const num = Number(s.replace(/[¥￥$,%\s]/g, ''))
-      if (!Number.isFinite(num)) return null
-      return isPct && config?.format === 'percent' ? num / 100 : num
-    }
-    case 'checkbox': {
-      if (typeof raw === 'boolean') return raw
-      const s = String(raw).trim().toLowerCase()
-      return ['true', '是', 'yes', '1', '✓'].includes(s)
-    }
-    case 'date': {
-      if (raw instanceof Date && !Number.isNaN(raw.getTime())) {
-        return raw.toISOString().slice(0, 10)
-      }
-      return String(raw).trim().replace(/\//g, '-').slice(0, 10)
-    }
-    case 'select': {
-      const s = String(raw).trim()
-      const opt = config?.options?.find((o) => o.label === s || o.id === s)
-      return opt ? opt.id : s
-    }
-    case 'multi_select': {
-      return String(raw)
-        .split(/[,，、;；]/)
-        .map((s) => s.trim())
-        .filter(Boolean)
-        .map((token) => {
-          const opt = config?.options?.find(
-            (o) =>
-              o.label === token ||
-              o.id === token ||
-              o.label.toLowerCase() === token.toLowerCase(),
-          )
-          return opt ? opt.id : token
-        })
-    }
-    case 'image': {
-      const urls = String(raw)
-        .split(/[\n,，]+/)
-        .map((s) => s.trim())
-        .filter((s) => /^https?:\/\//i.test(s) || s.startsWith('/'))
-      return urls.map((url) => ({ url }))
-    }
-    default:
-      return String(raw).trim()
-  }
-}
-
 function uint8ToBase64(bytes: Uint8Array): string {
   let binary = ''
   const chunkSize = 0x8000
@@ -239,11 +180,12 @@ function uint8ToBase64(bytes: Uint8Array): string {
   return btoa(binary)
 }
 
-function buildXlsxBytes(
+async function buildXlsxBytes(
   tableName: string,
   fields: Field[],
   records: TableRecord[],
-): { bytes: Uint8Array; filename: string; mime: string } {
+): Promise<{ bytes: Uint8Array; filename: string; mime: string }> {
+  const XLSX = await loadXlsx()
   const headers = fields.map((f) => f.name)
   const aoa: Array<Array<string | number | boolean>> = [headers]
 
@@ -321,12 +263,16 @@ function triggerLocalDownload(
  * Direct client-side `.xlsx` download via SheetJS (used on unauthenticated
  * public share pages when `allow_export` is enabled).
  */
-export function exportTableToXlsxDirect(
+export async function exportTableToXlsxDirect(
   tableName: string,
   fields: Field[],
   records: TableRecord[],
-): void {
-  const { bytes, filename, mime } = buildXlsxBytes(tableName, fields, records)
+): Promise<void> {
+  const { bytes, filename, mime } = await buildXlsxBytes(
+    tableName,
+    fields,
+    records,
+  )
   triggerLocalDownload(bytes, filename, mime)
 }
 
@@ -340,7 +286,11 @@ export async function exportTableToXlsx(
   fields: Field[],
   records: TableRecord[],
 ): Promise<void> {
-  const { bytes, filename, mime } = buildXlsxBytes(tableName, fields, records)
+  const { bytes, filename, mime } = await buildXlsxBytes(
+    tableName,
+    fields,
+    records,
+  )
 
   try {
     const relay = await uploadExportApi({

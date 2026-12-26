@@ -83,7 +83,7 @@ export function DooTaskProvider({ children }: { children: React.ReactNode }) {
     status: 'loading',
     hosted: false,
     hostUser: null,
-    theme: 'light',
+    theme: readInitialTheme(),
   }))
 
   useEffect(() => {
@@ -119,6 +119,8 @@ export function DooTaskProvider({ children }: { children: React.ReactNode }) {
       }
 
       try {
+        // Warm app token in parallel with host metadata so API requests do not wait on layout/user RPCs
+        void getAppTokenSafe()
         const [user, theme, language, offLayout] = await Promise.all([
           tools.getUserInfo().catch(() => null),
           tools.getTheme().catch(() => initialTheme),
@@ -188,14 +190,50 @@ export function useDooTask(): DooTaskContextValue {
   return useContext(DooTaskContext)
 }
 
-export async function getAppTokenSafe(): Promise<string | null> {
-  const tools = await getHostedTools()
-  if (!tools) return null
-  try {
-    return await tools.getAppToken()
-  } catch {
-    return null
+const APP_TOKEN_TTL_MS = 30_000
+let cachedAppToken: { value: string; expiresAt: number } | null = null
+let inFlightAppToken: Promise<string | null> | null = null
+
+export function invalidateAppTokenCache(): void {
+  cachedAppToken = null
+}
+
+export async function getAppTokenSafe(
+  forceRefresh = false,
+): Promise<string | null> {
+  if (
+    !forceRefresh &&
+    cachedAppToken &&
+    Date.now() < cachedAppToken.expiresAt
+  ) {
+    return cachedAppToken.value
   }
+  if (!forceRefresh && inFlightAppToken) {
+    return inFlightAppToken
+  }
+  const promise: Promise<string | null> = (async () => {
+    const tools = await getHostedTools()
+    if (!tools) return null
+    try {
+      const token = await tools.getAppToken()
+      if (token) {
+        cachedAppToken = {
+          value: token,
+          expiresAt: Date.now() + APP_TOKEN_TTL_MS,
+        }
+      }
+      return token
+    } catch {
+      return null
+    }
+  })()
+  inFlightAppToken = promise
+  void promise.finally(() => {
+    if (inFlightAppToken === promise) {
+      inFlightAppToken = null
+    }
+  })
+  return promise
 }
 
 export async function showToast(

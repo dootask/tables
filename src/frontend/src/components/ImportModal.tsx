@@ -4,11 +4,11 @@ import { AppSelect } from '@/components/ui/AppSelect'
 import { AnimatedModal } from '@/components/ui/ModalShell'
 import { showToast } from '@/lib/dootask'
 import {
-  coerceImportedCell,
   parseSpreadsheetFile,
   type ParsedImportColumn,
   type ParsedImportData,
 } from '@/lib/excel'
+import { coerceImportedCell } from '@/lib/format'
 import { useLocale } from '@/lib/i18n'
 import type { CellValue, Field, FieldConfig, FieldType } from '@/lib/types'
 

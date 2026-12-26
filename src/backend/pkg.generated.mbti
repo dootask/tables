@@ -11,7 +11,7 @@ import {
 }
 
 // Values
-pub const APP_VERSION : String = "0.2.1"
+pub const APP_VERSION : String = "0.2.2"
 
 pub const AUTH_CACHE_TTL_MS : Int64 = 60_000
 
@@ -20,6 +20,8 @@ pub const EXPORT_TTL_MS : Int64 = 60_000
 pub const MAX_EXPORT_BYTES : Int32 = 10485760
 
 pub const SSE_TOKEN_TTL_MS : Int64 = 60_000
+
+pub fn accepts_encoding(String, String) -> Bool
 
 pub fn api_fail_to_string(ApiFail) -> String
 
@@ -83,7 +85,9 @@ pub fn sanitize_record_for_public(Array[FieldDef], RecordItem) -> @json.Json
 
 pub fn seed_initial_workbooks(Store, Bool) -> Unit raise ApiFail
 
-pub async fn serve_static(String, String, Bool, @http.ServerConnection) -> Unit
+pub async fn serve_static(String, String, Bool, @http.ServerConnection, accept_encoding? : String) -> Unit
+
+pub async fn serve_static_with_headers(String, String, Bool, Map[@http.CaseInsensitiveString, String], @http.ServerConnection) -> Unit
 
 pub fn sha256_hex(String) -> String
 

@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  Suspense,
+  lazy,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import {
   LayoutGrid,
   PanelLeft,
@@ -8,21 +16,13 @@ import {
   TableProperties,
 } from 'lucide-react'
 import { Toaster } from 'sonner'
-import { FieldEditorModal } from '@/components/FieldEditorModal'
-import { FormatRulesModal } from '@/components/FormatRulesModal'
-import { ImportModal } from '@/components/ImportModal'
-import { KanbanView } from '@/components/KanbanView'
-import { RecordDetailDrawer } from '@/components/RecordDetailDrawer'
-import { ShareDialogModal } from '@/components/ShareDialogModal'
 import { Sidebar } from '@/components/Sidebar'
 import {
   TableGridView,
   type GridPastePayload,
 } from '@/components/TableGridView'
-import { TemplatesView } from '@/components/TemplatesView'
 import { Toolbar } from '@/components/Toolbar'
 import { ViewTabsBar } from '@/components/ViewTabsBar'
-import { TableNameModal, WorkbookModal } from '@/components/WorkbookModal'
 import {
   ApiError,
   batchCreateRecordsApi,
@@ -51,7 +51,6 @@ import {
   showToast,
   useDooTask,
 } from '@/lib/dootask'
-import { exportTableToXlsx } from '@/lib/excel'
 import {
   buildTaskPayloadFromRecord,
   filterAndSortRecords,
@@ -79,6 +78,70 @@ import type {
   ViewConfig,
   Workbook,
 } from '@/lib/types'
+
+const KanbanView = lazy(() =>
+  import('@/components/KanbanView').then((m) => ({ default: m.KanbanView })),
+)
+const TemplatesView = lazy(() =>
+  import('@/components/TemplatesView').then((m) => ({
+    default: m.TemplatesView,
+  })),
+)
+const RecordDetailDrawer = lazy(() =>
+  import('@/components/RecordDetailDrawer').then((m) => ({
+    default: m.RecordDetailDrawer,
+  })),
+)
+const FieldEditorModal = lazy(() =>
+  import('@/components/FieldEditorModal').then((m) => ({
+    default: m.FieldEditorModal,
+  })),
+)
+const FormatRulesModal = lazy(() =>
+  import('@/components/FormatRulesModal').then((m) => ({
+    default: m.FormatRulesModal,
+  })),
+)
+const WorkbookModal = lazy(() =>
+  import('@/components/WorkbookModal').then((m) => ({
+    default: m.WorkbookModal,
+  })),
+)
+const TableNameModal = lazy(() =>
+  import('@/components/WorkbookModal').then((m) => ({
+    default: m.TableNameModal,
+  })),
+)
+const ImportModal = lazy(() =>
+  import('@/components/ImportModal').then((m) => ({ default: m.ImportModal })),
+)
+const ShareDialogModal = lazy(() =>
+  import('@/components/ShareDialogModal').then((m) => ({
+    default: m.ShareDialogModal,
+  })),
+)
+
+const LAST_TABLE_STORAGE_KEY = 'dootask:tables:lastTableId'
+
+function readCachedTableId(): string | null {
+  try {
+    return window.localStorage.getItem(LAST_TABLE_STORAGE_KEY) || null
+  } catch {
+    return null
+  }
+}
+
+function writeCachedTableId(tableId: string | null): void {
+  try {
+    if (tableId) {
+      window.localStorage.setItem(LAST_TABLE_STORAGE_KEY, tableId)
+    } else {
+      window.localStorage.removeItem(LAST_TABLE_STORAGE_KEY)
+    }
+  } catch {
+    // ignore storage quota / private mode
+  }
+}
 
 export function App() {
   const { locale, t } = useLocale()
@@ -142,6 +205,50 @@ export function App() {
   const [shareOpen, setShareOpen] = useState(false)
   const [formatRulesOpen, setFormatRulesOpen] = useState(false)
 
+  // Sticky-mount flags so lazy overlays never fetch on initial load yet keep exit animations intact
+  const [mountedOverlays, setMountedOverlays] = useState({
+    detail: false,
+    field: false,
+    formatRules: false,
+    workbook: false,
+    table: false,
+    importModal: false,
+    share: false,
+  })
+
+  useEffect(() => {
+    const next = {
+      detail: mountedOverlays.detail || Boolean(detailRecordId) || createDrawer.open,
+      field: mountedOverlays.field || fieldModal.open,
+      formatRules: mountedOverlays.formatRules || formatRulesOpen,
+      workbook: mountedOverlays.workbook || workbookModal.open,
+      table: mountedOverlays.table || tableModal.open,
+      importModal: mountedOverlays.importModal || importOpen,
+      share: mountedOverlays.share || shareOpen,
+    }
+    if (
+      next.detail !== mountedOverlays.detail ||
+      next.field !== mountedOverlays.field ||
+      next.formatRules !== mountedOverlays.formatRules ||
+      next.workbook !== mountedOverlays.workbook ||
+      next.table !== mountedOverlays.table ||
+      next.importModal !== mountedOverlays.importModal ||
+      next.share !== mountedOverlays.share
+    ) {
+      setMountedOverlays(next)
+    }
+  }, [
+    detailRecordId,
+    createDrawer.open,
+    fieldModal.open,
+    formatRulesOpen,
+    workbookModal.open,
+    tableModal.open,
+    importOpen,
+    shareOpen,
+    mountedOverlays,
+  ])
+
   const tableDetailRef = useRef<TableDetail | null>(null)
   tableDetailRef.current = tableDetail
   const viewsRef = useRef<ViewConfig[]>([])
@@ -150,6 +257,7 @@ export function App() {
   activeViewIdRef.current = activeViewId
   const activeTabRef = useRef<TopTab>('grid')
   activeTabRef.current = activeTab
+  const preloadedTableIdRef = useRef<string | null>(null)
 
   // Initialize MoonBit isomorphic formula engine on mount (Wasm-GC -> JS fallback)
   useEffect(() => {
@@ -173,13 +281,45 @@ export function App() {
     [],
   )
 
-  // Load workbooks & templates once host handshake finishes
+  const applyLoadedTableDetail = useCallback(
+    (detail: TableDetail) => {
+      const tableId = detail.table.id
+      setTableDetail(detail)
+      setSelectedIds(new Set())
+
+      const normalizedViews: ViewConfig[] =
+        detail.views && detail.views.length > 0
+          ? detail.views
+          : [
+              {
+                id: 'view_grid',
+                type: 'grid',
+                name: t('viewDefaultGrid'),
+              },
+            ]
+      setViews(normalizedViews)
+
+      const preserved =
+        tableDetailRef.current?.table.id === tableId &&
+        activeViewIdRef.current
+          ? normalizedViews.find((v) => v.id === activeViewIdRef.current)
+          : null
+      const targetView = preserved ?? normalizedViews[0]
+      applyViewToState(targetView, detail.fields, !preserved)
+    },
+    [applyViewToState, t],
+  )
+
+  // Load workbooks & templates (and optionally preload cached table in parallel on cold boot)
   const refreshWorkbooks = useCallback(
-    async (preferTableId?: string | null) => {
+    async (preferTableId?: string | null, preloadTableId?: string | null) => {
       try {
-        const [wbs, tpls] = await Promise.all([
+        const [wbs, tpls, preloadedDetail] = await Promise.all([
           fetchWorkbooks(),
           fetchTemplates().catch(() => [] as TemplateInfo[]),
+          preloadTableId
+            ? fetchTableDetail(preloadTableId).catch(() => null)
+            : Promise.resolve(null),
         ])
         setWorkbooks(wbs)
         if (tpls.length > 0) setTemplates(tpls)
@@ -188,15 +328,20 @@ export function App() {
           setActiveWorkbookId(null)
           setActiveTableId(null)
           setTableDetail(null)
+          writeCachedTableId(null)
           return
         }
 
         // Resolve target workbook + table
-        const targetId = preferTableId ?? activeTableId
+        const targetId = preferTableId ?? activeTableId ?? preloadTableId
         if (targetId) {
           for (const wb of wbs) {
             const hit = wb.tables.find((tb) => tb.id === targetId)
             if (hit) {
+              if (preloadedDetail && preloadedDetail.table.id === hit.id) {
+                preloadedTableIdRef.current = hit.id
+                applyLoadedTableDetail(preloadedDetail)
+              }
               setActiveWorkbookId(wb.id)
               setActiveTableId(hit.id)
               return
@@ -204,27 +349,37 @@ export function App() {
           }
         }
         const firstWb = wbs.find((wb) => wb.tables.length > 0) ?? wbs[0]
+        const firstTableId = firstWb.tables[0]?.id ?? null
+        if (
+          firstTableId &&
+          preloadedDetail &&
+          preloadedDetail.table.id === firstTableId
+        ) {
+          preloadedTableIdRef.current = firstTableId
+          applyLoadedTableDetail(preloadedDetail)
+        }
         setActiveWorkbookId(firstWb.id)
-        setActiveTableId(firstWb.tables[0]?.id ?? null)
+        setActiveTableId(firstTableId)
       } catch (err) {
         await showToast('error', (err as Error).message)
       }
     },
-    [activeTableId],
+    [activeTableId, applyLoadedTableDetail],
   )
 
+  // Fire initial data fetches immediately on mount without waiting for host layout/user RPCs
   useEffect(() => {
-    if (hostStatus === 'loading') return
     let cancelled = false
     setLoadingBoot(true)
-    void refreshWorkbooks().finally(() => {
+    const cachedTableId = readCachedTableId()
+    void refreshWorkbooks(cachedTableId, cachedTableId).finally(() => {
       if (!cancelled) setLoadingBoot(false)
     })
     return () => {
       cancelled = true
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hostStatus])
+  }, [])
 
   // Load active table details
   const loadTable = useCallback(
@@ -232,35 +387,14 @@ export function App() {
       setLoadingTable(true)
       try {
         const detail = await fetchTableDetail(tableId)
-        setTableDetail(detail)
-        setSelectedIds(new Set())
-
-        const normalizedViews: ViewConfig[] =
-          detail.views && detail.views.length > 0
-            ? detail.views
-            : [
-                {
-                  id: 'view_grid',
-                  type: 'grid',
-                  name: t('viewDefaultGrid'),
-                },
-              ]
-        setViews(normalizedViews)
-
-        const preserved =
-          tableDetailRef.current?.table.id === tableId &&
-          activeViewIdRef.current
-            ? normalizedViews.find((v) => v.id === activeViewIdRef.current)
-            : null
-        const targetView = preserved ?? normalizedViews[0]
-        applyViewToState(targetView, detail.fields, !preserved)
+        applyLoadedTableDetail(detail)
       } catch (err) {
         await showToast('error', (err as Error).message)
       } finally {
         setLoadingTable(false)
       }
     },
-    [applyViewToState, t],
+    [applyLoadedTableDetail],
   )
 
   useEffect(() => {
@@ -268,6 +402,11 @@ export function App() {
       setTableDetail(null)
       setViews([])
       setActiveViewId(null)
+      return
+    }
+    writeCachedTableId(activeTableId)
+    if (preloadedTableIdRef.current === activeTableId) {
+      preloadedTableIdRef.current = null
       return
     }
     void loadTable(activeTableId)
@@ -971,6 +1110,7 @@ export function App() {
     if (!tableDetail) return
     setExporting(true)
     try {
+      const { exportTableToXlsx } = await import('@/lib/excel')
       await exportTableToXlsx(
         tableDetail.table.name,
         visibleFields,
@@ -1150,13 +1290,21 @@ export function App() {
 
           <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2.5 overflow-hidden md:gap-0">
             {activeTab === 'templates' ? (
-              <TemplatesView
-                templates={templates}
-                hasActiveWorkbook={Boolean(activeWorkbookId)}
-                onCreateWorkbookFromTemplate={handleCreateWorkbookFromTemplate}
-                onCreateTableFromTemplate={handleCreateTableFromTemplate}
-                onAICreateTable={handleAICreateTable}
-              />
+              <Suspense
+                fallback={
+                  <div className="flex flex-1 items-center justify-center rounded-2xl bg-[var(--block)] text-sm text-[var(--text-3)]">
+                    {t('loading')}
+                  </div>
+                }
+              >
+                <TemplatesView
+                  templates={templates}
+                  hasActiveWorkbook={Boolean(activeWorkbookId)}
+                  onCreateWorkbookFromTemplate={handleCreateWorkbookFromTemplate}
+                  onCreateTableFromTemplate={handleCreateTableFromTemplate}
+                  onAICreateTable={handleAICreateTable}
+                />
+              </Suspense>
             ) : loadingBoot ? (
               <div className="flex flex-1 items-center justify-center rounded-2xl bg-[var(--block)] text-sm text-[var(--text-3)]">
                 {t('loading')}
@@ -1323,36 +1471,44 @@ export function App() {
                     }}
                   />
                 ) : (
-                  <KanbanView
-                    fields={visibleFields}
-                    records={filteredRecords}
-                    kanbanFieldId={kanbanFieldId}
-                    onKanbanFieldChange={(fid) => {
-                      setKanbanFieldId(fid)
-                      updateActiveViewPatch({ kanban_field_id: fid })
-                    }}
-                    onMoveRecord={(rid, fid, optId) =>
-                      void handleCellCommit(rid, fid, optId)
+                  <Suspense
+                    fallback={
+                      <div className="flex flex-1 items-center justify-center rounded-2xl bg-[var(--block)] text-sm text-[var(--text-3)]">
+                        {t('loading')}
+                      </div>
                     }
-                    onOpenRecord={(rec) => {
-                      setCreateDrawer({ open: false })
-                      setDetailRecordId(rec.id)
-                    }}
-                    onCreateRecord={(cells) => {
-                      setDetailRecordId(null)
-                      setCreateDrawer({ open: true, initialCells: cells })
-                    }}
-                    onCreateTaskFromRecord={(rec) =>
-                      void handleCreateTaskFromRecord(rec)
-                    }
-                    onAddSelectField={() =>
-                      setFieldModal({
-                        open: true,
-                        field: null,
-                        defaultType: 'select',
-                      })
-                    }
-                  />
+                  >
+                    <KanbanView
+                      fields={visibleFields}
+                      records={filteredRecords}
+                      kanbanFieldId={kanbanFieldId}
+                      onKanbanFieldChange={(fid) => {
+                        setKanbanFieldId(fid)
+                        updateActiveViewPatch({ kanban_field_id: fid })
+                      }}
+                      onMoveRecord={(rid, fid, optId) =>
+                        void handleCellCommit(rid, fid, optId)
+                      }
+                      onOpenRecord={(rec) => {
+                        setCreateDrawer({ open: false })
+                        setDetailRecordId(rec.id)
+                      }}
+                      onCreateRecord={(cells) => {
+                        setDetailRecordId(null)
+                        setCreateDrawer({ open: true, initialCells: cells })
+                      }}
+                      onCreateTaskFromRecord={(rec) =>
+                        void handleCreateTaskFromRecord(rec)
+                      }
+                      onAddSelectField={() =>
+                        setFieldModal({
+                          open: true,
+                          field: null,
+                          defaultType: 'select',
+                        })
+                      }
+                    />
+                  </Suspense>
                 )}
               </>
             )}
@@ -1361,81 +1517,113 @@ export function App() {
       </main>
 
       {/* Record Create & Detail Right Slide-Over Drawer */}
-      <RecordDetailDrawer
-        record={detailRecord}
-        createOpen={createDrawer.open}
-        createInitialCells={createDrawer.initialCells}
-        fields={fields}
-        onClose={() => {
-          setDetailRecordId(null)
-          setCreateDrawer({ open: false })
-        }}
-        onCommitCell={(rid, fid, val) => void handleCellCommit(rid, fid, val)}
-        onCreateSubmit={async (cells) => {
-          await handleCreateRecord(cells)
-        }}
-        onCreateTask={(rec) => void handleCreateTaskFromRecord(rec)}
-        onDelete={(rec) => void handleDeleteRecord(rec)}
-      />
+      {mountedOverlays.detail && (
+        <Suspense fallback={null}>
+          <RecordDetailDrawer
+            record={detailRecord}
+            createOpen={createDrawer.open}
+            createInitialCells={createDrawer.initialCells}
+            fields={fields}
+            onClose={() => {
+              setDetailRecordId(null)
+              setCreateDrawer({ open: false })
+            }}
+            onCommitCell={(rid, fid, val) =>
+              void handleCellCommit(rid, fid, val)
+            }
+            onCreateSubmit={async (cells) => {
+              await handleCreateRecord(cells)
+            }}
+            onCreateTask={(rec) => void handleCreateTaskFromRecord(rec)}
+            onDelete={(rec) => void handleDeleteRecord(rec)}
+          />
+        </Suspense>
+      )}
 
       {/* Field & Interactive Formula Editor Modal */}
-      <FieldEditorModal
-        open={fieldModal.open}
-        field={fieldModal.field}
-        defaultType={fieldModal.defaultType}
-        allFields={fields}
-        sampleRecord={records[0] ?? null}
-        onClose={() => setFieldModal((prev) => ({ ...prev, open: false }))}
-        onSubmit={handleSubmitField}
-      />
+      {mountedOverlays.field && (
+        <Suspense fallback={null}>
+          <FieldEditorModal
+            open={fieldModal.open}
+            field={fieldModal.field}
+            defaultType={fieldModal.defaultType}
+            allFields={fields}
+            sampleRecord={records[0] ?? null}
+            onClose={() => setFieldModal((prev) => ({ ...prev, open: false }))}
+            onSubmit={handleSubmitField}
+          />
+        </Suspense>
+      )}
 
       {/* Conditional Formatting Rules Modal */}
-      <FormatRulesModal
-        open={formatRulesOpen}
-        fields={fields}
-        rules={formatRules}
-        sampleRecord={records[0] ?? null}
-        onClose={() => setFormatRulesOpen(false)}
-        onSaveRules={handleSaveFormatRules}
-      />
+      {mountedOverlays.formatRules && (
+        <Suspense fallback={null}>
+          <FormatRulesModal
+            open={formatRulesOpen}
+            fields={fields}
+            rules={formatRules}
+            sampleRecord={records[0] ?? null}
+            onClose={() => setFormatRulesOpen(false)}
+            onSaveRules={handleSaveFormatRules}
+          />
+        </Suspense>
+      )}
 
       {/* Workbook Create / Edit Modal */}
-      <WorkbookModal
-        open={workbookModal.open}
-        workbook={workbookModal.workbook}
-        templates={templates}
-        onClose={() => setWorkbookModal((prev) => ({ ...prev, open: false }))}
-        onSubmit={handleSubmitWorkbook}
-      />
+      {mountedOverlays.workbook && (
+        <Suspense fallback={null}>
+          <WorkbookModal
+            open={workbookModal.open}
+            workbook={workbookModal.workbook}
+            templates={templates}
+            onClose={() =>
+              setWorkbookModal((prev) => ({ ...prev, open: false }))
+            }
+            onSubmit={handleSubmitWorkbook}
+          />
+        </Suspense>
+      )}
 
       {/* Table Create / Rename Modal */}
-      <TableNameModal
-        open={tableModal.open}
-        table={tableModal.table}
-        onClose={() => setTableModal((prev) => ({ ...prev, open: false }))}
-        onSubmit={handleSubmitTable}
-      />
+      {mountedOverlays.table && (
+        <Suspense fallback={null}>
+          <TableNameModal
+            open={tableModal.open}
+            table={tableModal.table}
+            onClose={() => setTableModal((prev) => ({ ...prev, open: false }))}
+            onSubmit={handleSubmitTable}
+          />
+        </Suspense>
+      )}
 
       {/* Excel / CSV Import Modal */}
-      <ImportModal
-        open={importOpen}
-        hasCurrentTable={Boolean(activeTableId)}
-        currentFields={fields}
-        onClose={() => setImportOpen(false)}
-        onImportNewTable={handleImportNewTable}
-        onImportAppend={handleImportAppend}
-      />
+      {mountedOverlays.importModal && (
+        <Suspense fallback={null}>
+          <ImportModal
+            open={importOpen}
+            hasCurrentTable={Boolean(activeTableId)}
+            currentFields={fields}
+            onClose={() => setImportOpen(false)}
+            onImportNewTable={handleImportNewTable}
+            onImportAppend={handleImportAppend}
+          />
+        </Suspense>
+      )}
 
       {/* Unified Share Modal (Public Read-Only Link + DooTask Group Summary) */}
-      <ShareDialogModal
-        open={shareOpen}
-        tableId={activeTableId}
-        tableName={tableDetail?.table.name ?? ''}
-        fields={fields}
-        records={filteredRecords}
-        views={views}
-        onClose={() => setShareOpen(false)}
-      />
+      {mountedOverlays.share && (
+        <Suspense fallback={null}>
+          <ShareDialogModal
+            open={shareOpen}
+            tableId={activeTableId}
+            tableName={tableDetail?.table.name ?? ''}
+            fields={fields}
+            records={filteredRecords}
+            views={views}
+            onClose={() => setShareOpen(false)}
+          />
+        </Suspense>
+      )}
     </div>
   )
 }
