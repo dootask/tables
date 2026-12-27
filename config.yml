@@ -2,8 +2,8 @@ name:
   en: Tables
   zh: 多维表格
 description:
-  en: Flexible multi-view table workspace with grid, kanban, and gallery views, rich fields, sharing, and Excel sync.
-  zh: 灵活的多维数据表格，支持表格看板画廊多视图、丰富字段及表格导入导出。
+  en: Turn spreadsheets into live team tables—switch grid or kanban, run formulas, and sync to Excel.
+  zh: 导入 Excel 做在线台账，表格看板随时切，公式自动算、超标即标色。
 author: kuaifan
 website: https://www.dootask.com/
 github: https://github.com/dootask/tables
