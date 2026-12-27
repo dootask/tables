@@ -3,7 +3,10 @@
 As easy as a spreadsheet and as structured as a workspace app. Switch between grid, kanban, and gallery views to manage any team workflow.
 
 <!-- github-only-start -->
-![Multi-Dimensional Tables Preview](docs/preview.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/preview_dark.png">
+  <img alt="Multi-Dimensional Tables Preview" src="docs/preview.png">
+</picture>
 <!-- github-only-end -->
 
 ## Key Features

@@ -3,7 +3,10 @@
 像电子表格一样上手、像业务系统一样好用，支持表格/看板/画廊多视图自由切换，轻松搭建客户台账、内容排期与项目清单。
 
 <!-- github-only-start -->
-![多维表格界面预览](docs/preview.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/preview_dark.png">
+  <img alt="多维表格界面预览" src="docs/preview.png">
+</picture>
 <!-- github-only-end -->
 
 ## 核心功能
