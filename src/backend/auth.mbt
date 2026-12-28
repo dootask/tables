@@ -129,7 +129,7 @@ pub async fn AuthStore::authenticate(
         @server.PermissionDenied(msg, ..) => raise Forbidden(msg)
         e =>
           raise Unauthorized(
-            "Failed to verify DooTask token: \{@debug.to_string(e)}",
+            "Failed to verify workspace token: \{@debug.to_string(e)}",
           )
       }
       let ctx : UserContext = {

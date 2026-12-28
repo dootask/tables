@@ -1159,7 +1159,7 @@ pub async fn AppState::handle_request(
         @server.Unauthorized(msg) => raise Unauthorized(msg)
         e =>
           raise InternalError(
-            "Failed to fetch DooTask dialogs: \{@debug.to_string(e)}",
+            "Failed to fetch group dialogs: \{@debug.to_string(e)}",
           )
       }
       send_ok(conn, dialogs)
@@ -1200,7 +1200,7 @@ pub async fn AppState::handle_request(
         @server.Unauthorized(msg) => raise Unauthorized(msg)
         e =>
           raise InternalError(
-            "Failed to send message to DooTask dialog: \{@debug.to_string(e)}",
+            "Failed to send message to group dialog: \{@debug.to_string(e)}",
           )
       }
       send_ok(conn, resp)

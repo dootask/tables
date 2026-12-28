@@ -511,8 +511,8 @@ export async function openDooTaskAI(
   if (!tools) {
     const msg =
       getAppLocale() === 'en'
-        ? 'Open inside DooTask to launch AI Assistant'
-        : '请在 DooTask 客户端内打开以使用 AI 助手'
+        ? 'Open inside your workspace to launch AI Assistant'
+        : '请在工作台内打开以使用 AI 助手'
     await showToast('info', msg)
     return 'unsupported'
   }

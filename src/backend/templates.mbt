@@ -694,7 +694,7 @@ fn template_content_calendar() -> TemplateSpec {
       ("是否精选", Json::boolean(true)),
     ]),
     make_row([
-      ("选题标题", Json::string("DooTask 插件生态 2027 路线图解读")),
+      ("选题标题", Json::string("协作应用生态 2027 路线图解读")),
       ("发布渠道", Json::string("ch_blog")),
       ("内容状态", Json::string("cs_idea")),
       ("计划发布日", Json::string("2027-01-10")),
